@@ -87,6 +87,25 @@ object CatalogSources {
         }
     }
 
+    /** Rename a source or point it at another index; its id stays stable. */
+    fun update(context: Context, id: String, name: String, url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return false
+        val sources = custom(context)
+        val target = sources.firstOrNull { it.id == id } ?: return false
+        if (sources.any { it.id != id && it.url == trimmed }) return false
+        save(
+            context,
+            sources.map {
+                if (it.id == id) target.copy(
+                    name = name.trim().ifBlank { trimmed },
+                    url = trimmed,
+                ) else it
+            },
+        )
+        return true
+    }
+
     fun active(context: Context): CatalogSource {
         val id = Preferences.activeSourceId(context)
         return list(context).firstOrNull { it.id == id } ?: BUILTIN

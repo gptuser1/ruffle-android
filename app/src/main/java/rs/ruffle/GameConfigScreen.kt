@@ -1,5 +1,8 @@
 package rs.ruffle
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -91,10 +94,16 @@ fun GameConfigScreen(
                 },
                 modifier = Modifier.clickable { coverLauncher.launch("image/*") },
             )
-            game!!.sourceUrl?.let {
+            game!!.sourceUrl?.let { url ->
                 ListItem(
                     headlineContent = { Text("来源") },
-                    supportingContent = { Text(it) },
+                    supportingContent = { Text(url) },
+                    trailingContent = { Text("复制") },
+                    modifier = Modifier.clickable {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("来源", url))
+                        Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
             val remotes = remember(gameId) { GameRepository.readRemotes(context, gameId) }

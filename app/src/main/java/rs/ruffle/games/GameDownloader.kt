@@ -146,9 +146,11 @@ object GameDownloader {
     ): List<RemoteMirror> {
         val candidates = LinkedHashMap<String, String>()
         declared.forEach { ref -> candidates[ref.url] = ref.file }
-        for (url in absoluteSwfUrls(main)) {
-            if (candidates.size >= MAX_REMOTES) break
-            candidates.putIfAbsent(url, url.substringAfterLast('/'))
+        movieBody(main)?.let { body ->
+            for (url in absoluteSwfUrls(body)) {
+                if (candidates.size >= MAX_REMOTES) break
+                candidates.putIfAbsent(url, url.substringAfterLast('/'))
+            }
         }
         if (candidates.isEmpty()) return emptyList()
 
@@ -170,14 +172,47 @@ object GameDownloader {
     }
 
     /** `https://host/path/x.swf` strings an AS3/AS2 movie loads at runtime. */
-    private fun absoluteSwfUrls(swf: ByteArray): List<String> {
-        val body = movieBody(swf) ?: return emptyList()
-        val text = String(body, Charsets.ISO_8859_1)
-        return ABSOLUTE_SWF.findAll(text)
-            .map { it.value }
-            .filter { it.length > 12 }
-            .distinct()
-            .toList()
+    private fun absoluteSwfUrls(body: ByteArray): List<String> {
+        val out = LinkedHashSet<String>()
+        var i = 0
+        while (i <= body.size - 13) {
+            if (!startsWithHttp(body, i)) {
+                i++
+                continue
+            }
+            var end = i
+            val limit = minOf(body.size, i + 512)
+            while (end < limit && isUrlByte(body[end])) end++
+            val text = String(body, i, end - i, Charsets.ISO_8859_1)
+            if (text.length > 12 && text.endsWith(".swf", ignoreCase = true)) out += text
+            i = if (end > i) end else i + 1
+        }
+        return out.toList()
+    }
+
+    private fun startsWithHttp(body: ByteArray, at: Int): Boolean {
+        if (body[at].lowerChar() != 'h') return false
+        val rest = if (body[at + 4].lowerChar() == 's') 5 else 4
+        return matches(body, at, "http", 4) &&
+            at + rest + 3 <= body.size &&
+            body[at + rest].toInt().toChar() == ':' &&
+            body[at + rest + 1].toInt().toChar() == '/' &&
+            body[at + rest + 2].toInt().toChar() == '/'
+    }
+
+    private fun matches(body: ByteArray, at: Int, ascii: String, length: Int): Boolean {
+        for (k in 0 until length) {
+            if (body[at + k].lowerChar() != ascii[k]) return false
+        }
+        return true
+    }
+
+    private fun Byte.lowerChar(): Char = (toInt() and 0xFF).toChar().lowercaseChar()
+
+    /** Characters allowed inside the URL, mirroring [ABSOLUTE_SWF]. */
+    private fun isUrlByte(b: Byte): Boolean {
+        val c = b.lowerChar()
+        return c.isLetterOrDigit() || c in "._~:/?#@!&*+,;=%[]-"
     }
 
     /** Keep the suggested name, disambiguating with a URL hash on collision. */
@@ -195,13 +230,43 @@ object GameDownloader {
         if (swf.size < 9) return null
         return when (swf[0].toInt().toChar()) {
             'F' -> swf.copyOfRange(8, swf.size)
-            'C' -> runCatching {
-                java.util.zip.InflaterInputStream(
-                    java.io.ByteArrayInputStream(swf, 8, swf.size - 8)
-                ).use { it.readBytes() }
-            }.getOrNull()
+            'C' -> inflateTolerant(swf, 8)
             else -> null
         }
+    }
+
+    /**
+     * Inflate a CWS body, keeping whatever came out.
+     *
+     * 4399's larger files end without the zlib terminator, which makes
+     * `InflaterInputStream.readBytes()` throw and loses the whole body — that is
+     * why the ad-shell URL inside 拳王wing could not be found. Inflating by hand
+     * keeps the partial output, which is all the string scan needs.
+     */
+    private fun inflateTolerant(data: ByteArray, offset: Int): ByteArray? {
+        val inflater = java.util.zip.Inflater()
+        inflater.setInput(data, offset, data.size - offset)
+        val out = java.io.ByteArrayOutputStream(data.size)
+        val buf = ByteArray(64 * 1024)
+        try {
+            while (true) {
+                val n = try {
+                    inflater.inflate(buf)
+                } catch (e: java.util.zip.DataFormatException) {
+                    break
+                }
+                if (n > 0) {
+                    out.write(buf, 0, n)
+                    continue
+                }
+                // No progress: the stream ended without a terminator, or it
+                // needs input we do not have.
+                break
+            }
+        } finally {
+            inflater.end()
+        }
+        return out.toByteArray().takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -251,19 +316,37 @@ object GameDownloader {
     }
 
     /**
-     * Pull printable `.swf` references out of the movie body. CWS is zlib
-     * compressed and gets inflated first; ZWS (LZMA) is skipped and falls back
-     * to the conventional name list.
+     * Pull `.swf` file names out of the movie body. CWS is inflated first; ZWS
+     * (LZMA) is skipped and falls back to the conventional name list. Scans
+     * bytes instead of building a string, because the inflated body can be
+     * several times the size of the file.
      */
     private fun swfReferences(swf: ByteArray): List<String> {
-        if (swf.size < 9) return emptyList()
         val body = movieBody(swf) ?: return emptyList()
-        val text = String(body, Charsets.ISO_8859_1)
-        return SWF_REFERENCE.findAll(text)
-            .map { it.value }
-            .filter { it.length > 4 }
-            .distinct()
-            .toList()
+        val out = LinkedHashSet<String>()
+        var i = 0
+        while (i <= body.size - 4) {
+            val isSwf = body[i].toInt().toChar() == '.' &&
+                body[i + 1].lowerChar() == 's' &&
+                body[i + 2].lowerChar() == 'w' &&
+                body[i + 3].lowerChar() == 'f'
+            if (!isSwf) {
+                i++
+                continue
+            }
+            var start = i
+            while (start > 0 && i - start < 64 && isRefByte(body[start - 1])) start--
+            if (i > start) {
+                out += String(body, start, i + 4 - start, Charsets.ISO_8859_1)
+            }
+            i += 4
+        }
+        return out.toList()
+    }
+
+    private fun isRefByte(b: Byte): Boolean {
+        val c = b.lowerChar()
+        return c.isLetterOrDigit() || c in "_\\-./"
     }
 
     /** Keep the reference as a relative path, dropping anything path-unsafe. */
@@ -274,14 +357,6 @@ object GameDownloader {
             .joinToString("/")
         return clean.takeIf { it.isNotEmpty() && it.length <= 120 }
     }
-
-    private val SWF_REFERENCE = Regex("""[A-Za-z0-9_\-./]{1,64}\.swf""", RegexOption.IGNORE_CASE)
-
-    /** Absolute SWF URLs inside the movie body, i.e. what a loader fetches remotely. */
-    private val ABSOLUTE_SWF = Regex(
-        """https?://[A-Za-z0-9._~:/?#@!&*+,;=%\[\]\-]{4,300}\.swf""",
-        RegexOption.IGNORE_CASE,
-    )
 
     private val COMMON_DEPENDENCIES = listOf(
         "game.swf", "as3.swf", "mainload.swf", "loader.swf",

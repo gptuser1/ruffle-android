@@ -6,7 +6,12 @@ import java.io.File
 import java.util.UUID
 
 /**
- * Owns the on-disk game library under `filesDir/games/`.
+ * Owns the on-disk game library under `<storage>/games/`.
+ *
+ * Storage is either app-private internal storage or the app-specific external
+ * directory (`Android/data/<package>/files`). Both are plain filesystem paths,
+ * which matters because games are launched as `file://` so relative movie loads
+ * resolve; a SAF tree cannot provide that.
  *
  * Layout per game:
  *   games/<id>/meta.json    - [GamePackage] metadata
@@ -25,8 +30,57 @@ object GameRepository {
     private const val COVER = "cover.jpg"
     private const val REMOTES = "remotes.txt"
 
-    private fun root(context: Context): File =
-        File(context.filesDir, ROOT).apply { if (!exists()) mkdirs() }
+    /** Base directory for the current storage choice, never null. */
+    fun baseDir(context: Context): File {
+        val external = context.getExternalFilesDir(null)
+        return if (Preferences.storage(context) == Preferences.STORAGE_EXTERNAL && external != null) {
+            external
+        } else {
+            context.filesDir
+        }
+    }
+
+    fun root(context: Context): File =
+        File(baseDir(context), ROOT).apply { if (!exists()) mkdirs() }
+
+    /** True when games live outside the private data directory. */
+    fun isExternal(context: Context): Boolean =
+        baseDir(context) != context.filesDir
+
+    /**
+     * Move the whole library to the other storage location. Copies first and
+     * only deletes the source once every game is in place, so a failure leaves
+     * the library where it was.
+     */
+    fun relocate(context: Context, target: Int): Result<Unit> = runCatching {
+        val from = File(if (target == Preferences.STORAGE_EXTERNAL) context.filesDir
+        else context.getExternalFilesDir(null) ?: context.filesDir, ROOT)
+        val toBase = if (target == Preferences.STORAGE_EXTERNAL) {
+            context.getExternalFilesDir(null) ?: throw IllegalStateException("外部存储不可用")
+        } else {
+            context.filesDir
+        }
+        val to = File(toBase, ROOT)
+        if (from.absolutePath == to.absolutePath) {
+            Preferences.setStorage(context, target)
+            return@runCatching
+        }
+        if (from.exists()) {
+            to.mkdirs()
+            from.listFiles().orEmpty().forEach { child ->
+                val dest = File(to, child.name)
+                if (dest.exists()) dest.deleteRecursively()
+                if (!child.copyRecursively(dest, overwrite = true)) {
+                    throw IllegalStateException("复制 ${child.name} 失败")
+                }
+            }
+            // Everything is copied; drop the old copy only now.
+            from.deleteRecursively()
+        } else {
+            to.mkdirs()
+        }
+        Preferences.setStorage(context, target)
+    }
 
     private fun dir(context: Context, id: String): File = File(root(context), id)
 
