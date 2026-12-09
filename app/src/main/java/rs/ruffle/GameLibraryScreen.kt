@@ -3,6 +3,8 @@ package rs.ruffle
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import rs.ruffle.games.GameDownloader
 import rs.ruffle.games.GamePackage
 import rs.ruffle.games.GameRepository
 
@@ -65,6 +71,7 @@ fun GameLibraryScreen(
     var games by remember { mutableStateOf(GameRepository.list(context)) }
     var addMenuExpanded by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
+    var showDownloadDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var importName by remember { mutableStateOf("") }
@@ -94,6 +101,13 @@ fun GameLibraryScreen(
                             expanded = addMenuExpanded,
                             onDismissRequest = { addMenuExpanded = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("下载游戏") },
+                                onClick = {
+                                    addMenuExpanded = false
+                                    showDownloadDialog = true
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("导入本地 SWF") },
                                 onClick = {
@@ -164,6 +178,13 @@ fun GameLibraryScreen(
                 showUrlDialog = false
                 openSwf(url)
             },
+        )
+    }
+
+    if (showDownloadDialog) {
+        DownloadDialog(
+            onDismiss = { showDownloadDialog = false },
+            onInstalled = { refresh() },
         )
     }
 }
@@ -310,6 +331,96 @@ private fun UrlDialog(onDismiss: () -> Unit, onOpen: (Uri) -> Unit) {
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+/**
+ * Paste a game page URL, resolve it to a SWF and install it.
+ *
+ * Network work runs on the downloader's IO dispatcher; every UI write hops back
+ * to the main thread through a Handler so progress is safe to render.
+ */
+@Composable
+private fun DownloadDialog(
+    onDismiss: () -> Unit,
+    onInstalled: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val main = remember { Handler(Looper.getMainLooper()) }
+    var url by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var stage by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf(0f) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("下载游戏") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        error = null
+                    },
+                    label = { Text("游戏页面链接") },
+                    placeholder = { Text("https://www.4399.com/flash/12345.htm") },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (busy) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(stage, style = MaterialTheme.typography.bodySmall)
+                }
+                error?.let {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && url.isNotBlank(),
+                onClick = {
+                    busy = true
+                    error = null
+                    progress = 0f
+                    stage = "准备中"
+                    scope.launch {
+                        val result = GameDownloader.download(context, url.trim()) { s ->
+                            main.post {
+                                stage = s.label
+                                progress = s.progress
+                            }
+                        }
+                        main.post {
+                            busy = false
+                            result.onSuccess {
+                                onInstalled()
+                                onDismiss()
+                            }.onFailure {
+                                error = it.message ?: "下载失败"
+                            }
+                        }
+                    }
+                },
+            ) { Text("下载") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
         },
     )
 }
