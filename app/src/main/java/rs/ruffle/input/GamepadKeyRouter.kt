@@ -22,7 +22,7 @@ class GamepadKeyRouter {
         val roles = (roleHeld[role] ?: 0) + 1
         roleHeld[role] = roles
         if (roles > 1) return
-        val tag = mapping.tagFor(role)
+        val tag = mapping.tagFor(role) ?: return
         val count = (tagCount[tag] ?: 0) + 1
         tagCount[tag] = count
         if (count == 1) onKey?.invoke(tag, true)
@@ -33,7 +33,7 @@ class GamepadKeyRouter {
         val roles = (roleHeld[role] ?: 1) - 1
         if (roles > 0) { roleHeld[role] = roles; return }
         roleHeld.remove(role)
-        val tag = mapping.tagFor(role)
+        val tag = mapping.tagFor(role) ?: return
         val count = (tagCount[tag] ?: 1) - 1
         if (count <= 0) {
             tagCount.remove(tag)

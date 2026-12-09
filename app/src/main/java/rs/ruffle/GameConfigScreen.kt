@@ -102,17 +102,24 @@ fun GameConfigScreen(
             Text("按键映射", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             Text(
-                "物理手柄按键会映射成下方游戏中按下的键。",
+                "手柄上的每个键映射成游戏里按下的键。设为「不映射」表示忽略这个键。",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
-            GamepadMapping.Role.entries.forEach { role ->
-                ListItem(
-                    headlineContent = { Text(roleLabel(role)) },
-                    supportingContent = { Text(mapping.tagFor(role)) },
-                    trailingContent = { Text("更改") },
-                    modifier = Modifier.clickable { roleToEdit = role },
+            GamepadMapping.GROUPS.forEach { group ->
+                Text(
+                    group,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 2.dp),
                 )
+                GamepadMapping.Role.entries.filter { it.group == group }.forEach { role ->
+                    ListItem(
+                        headlineContent = { Text(role.display) },
+                        supportingContent = { Text(mapping.labelFor(role)) },
+                        modifier = Modifier.clickable { roleToEdit = role },
+                    )
+                }
             }
 
             HorizontalDivider()
@@ -195,22 +202,45 @@ fun GameConfigScreen(
 @Composable
 private fun TagPickerDialog(
     role: GamepadMapping.Role,
-    current: String,
+    current: String?,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${roleLabel(role)} 映射到") },
+        title = { Text("${role.display} 映射到") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                GamepadMapping.VALID_TAGS.forEach { tag ->
-                    ListItem(
-                        headlineContent = { Text(tag) },
-                        trailingContent = { if (tag == current) Text("当前") },
-                        modifier = Modifier.clickable { onPick(tag) },
-                    )
-                }
+                ListItem(
+                    headlineContent = { Text("不映射") },
+                    supportingContent = { Text("按下这个键不发任何按键") },
+                    trailingContent = { if (current == null) Text("当前") },
+                    modifier = Modifier.clickable { onPick(GamepadMapping.NONE) },
+                )
+                TagSection(
+                    title = "方向键",
+                    tags = listOf("UP", "DOWN", "LEFT", "RIGHT"),
+                    current = current,
+                    onPick = onPick,
+                )
+                TagSection(
+                    title = "控制键",
+                    tags = listOf("SPACE", "ENTER", "ESC", "TAB", "SHIFT", "CTRL", "ALT", "BACKSPACE"),
+                    current = current,
+                    onPick = onPick,
+                )
+                TagSection(
+                    title = "字母",
+                    tags = ('A'..'Z').map { it.toString() },
+                    current = current,
+                    onPick = onPick,
+                )
+                TagSection(
+                    title = "数字",
+                    tags = (0..9).map { it.toString() },
+                    current = current,
+                    onPick = onPick,
+                )
             }
         },
         confirmButton = {},
@@ -218,13 +248,25 @@ private fun TagPickerDialog(
     )
 }
 
-private fun roleLabel(role: GamepadMapping.Role): String = when (role) {
-    GamepadMapping.Role.UP -> "上"
-    GamepadMapping.Role.DOWN -> "下"
-    GamepadMapping.Role.LEFT -> "左"
-    GamepadMapping.Role.RIGHT -> "右"
-    GamepadMapping.Role.A -> "A"
-    GamepadMapping.Role.B -> "B"
-    GamepadMapping.Role.X -> "X"
-    GamepadMapping.Role.Y -> "Y"
+@Composable
+private fun TagSection(
+    title: String,
+    tags: List<String>,
+    current: String?,
+    onPick: (String) -> Unit,
+) {
+    HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
+    Text(
+        title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
+    )
+    tags.forEach { tag ->
+        ListItem(
+            headlineContent = { Text(GamepadMapping.tagLabel(tag)) },
+            trailingContent = { if (tag == current) Text("当前") },
+            modifier = Modifier.clickable { onPick(tag) },
+        )
+    }
 }

@@ -116,6 +116,14 @@ class PhysicalGamepadHandler(private val router: GamepadKeyRouter) {
         KeyEvent.KEYCODE_BUTTON_B -> GamepadMapping.Role.B
         KeyEvent.KEYCODE_BUTTON_X -> GamepadMapping.Role.X
         KeyEvent.KEYCODE_BUTTON_Y -> GamepadMapping.Role.Y
+        KeyEvent.KEYCODE_BUTTON_L1 -> GamepadMapping.Role.L1
+        KeyEvent.KEYCODE_BUTTON_L2 -> GamepadMapping.Role.L2
+        KeyEvent.KEYCODE_BUTTON_R1 -> GamepadMapping.Role.R1
+        KeyEvent.KEYCODE_BUTTON_R2 -> GamepadMapping.Role.R2
+        KeyEvent.KEYCODE_BUTTON_START -> GamepadMapping.Role.START
+        KeyEvent.KEYCODE_BUTTON_SELECT -> GamepadMapping.Role.SELECT
+        KeyEvent.KEYCODE_BUTTON_THUMBL -> GamepadMapping.Role.THUMB_L
+        KeyEvent.KEYCODE_BUTTON_THUMBR -> GamepadMapping.Role.THUMB_R
         KeyEvent.KEYCODE_DPAD_UP -> GamepadMapping.Role.UP
         KeyEvent.KEYCODE_DPAD_DOWN -> GamepadMapping.Role.DOWN
         KeyEvent.KEYCODE_DPAD_LEFT -> GamepadMapping.Role.LEFT
