@@ -118,6 +118,13 @@ impl<F: FutureSpawner<Error> + 'static, I: NavigatorInterface> NavigatorBackend
         target: &str,
         vars_method: Option<(NavigationMethod, IndexMap<String, String>)>,
     ) {
+        // A library game has no page to navigate to. Letting ruffle load a
+        // remote URL here would either blank the player or hand the click to a
+        // browser, so drop it while offline.
+        if self.offline && is_network_url(url) {
+            log::info!("Blocked navigation to {url} (target {target})");
+            return;
+        }
         self.inner.navigate_to_url(url, target, vars_method);
     }
 

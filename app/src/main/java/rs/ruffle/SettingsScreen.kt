@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -48,6 +49,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var orientation by remember { mutableStateOf(Preferences.orientation(context)) }
     var showOrientation by remember { mutableStateOf(false) }
+    var allowExternal by remember { mutableStateOf(Preferences.allowExternalLinks(context)) }
 
     var sources by remember { mutableStateOf(CatalogSources.list(context)) }
     var activeId by remember { mutableStateOf(CatalogSources.active(context).id) }
@@ -85,6 +87,38 @@ fun SettingsScreen(onBack: () -> Unit) {
                 headlineContent = { Text("屏幕方向") },
                 supportingContent = { Text(orientationLabel(orientation)) },
                 modifier = Modifier.clickable { showOrientation = true },
+            )
+
+            HorizontalDivider()
+            Text(
+                "播放",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            ListItem(
+                headlineContent = { Text("允许打开外部链接") },
+                supportingContent = {
+                    Text(
+                        if (allowExternal) {
+                            "游戏里的网址会在浏览器中打开，会暂时切出游戏"
+                        } else {
+                            "已拦截，游戏内的网址不会切出应用"
+                        }
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = allowExternal,
+                        onCheckedChange = {
+                            allowExternal = it
+                            Preferences.setAllowExternalLinks(context, it)
+                        },
+                    )
+                },
+                modifier = Modifier.clickable {
+                    allowExternal = !allowExternal
+                    Preferences.setAllowExternalLinks(context, allowExternal)
+                },
             )
 
             HorizontalDivider()

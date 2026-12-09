@@ -48,6 +48,41 @@ object GameRepository {
         baseDir(context) != context.filesDir
 
     /**
+     * Builds before the external-storage default kept the library in private
+     * storage. On the first run after upgrading, copy it across and drop the old
+     * copy. Runs once: after a choice is recorded this returns immediately.
+     */
+    fun migrateLegacy(context: Context) {
+        if (Preferences.hasStorageChoice(context)) return
+        val externalBase = context.getExternalFilesDir(null)
+        val internalRoot = File(context.filesDir, ROOT)
+        if (externalBase == null) {
+            Preferences.setStorage(context, Preferences.STORAGE_INTERNAL)
+            return
+        }
+        if (!internalRoot.exists() || internalRoot.listFiles().isNullOrEmpty()) {
+            Preferences.setStorage(context, Preferences.STORAGE_EXTERNAL)
+            return
+        }
+        runCatching {
+            val target = File(externalBase, ROOT)
+            target.mkdirs()
+            internalRoot.listFiles().orEmpty().forEach { child ->
+                val dest = File(target, child.name)
+                if (dest.exists()) dest.deleteRecursively()
+                if (!child.copyRecursively(dest, overwrite = true)) {
+                    throw IllegalStateException("复制 ${child.name} 失败")
+                }
+            }
+            // Only drop the private copy after every game made it across.
+            internalRoot.deleteRecursively()
+            Preferences.setStorage(context, Preferences.STORAGE_EXTERNAL)
+        }.onFailure {
+            Preferences.setStorage(context, Preferences.STORAGE_INTERNAL)
+        }
+    }
+
+    /**
      * Move the whole library to the other storage location. Copies first and
      * only deletes the source once every game is in place, so a failure leaves
      * the library where it was.

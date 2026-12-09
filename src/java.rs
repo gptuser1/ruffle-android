@@ -20,6 +20,7 @@ pub struct JavaInterface {
     get_trace_output: JMethodID,
     get_loc_in_window: JMethodID,
     get_android_data_storage_dir: JMethodID,
+    get_allow_external_links: JMethodID,
 }
 
 static JAVA_INTERFACE: OnceLock<JavaInterface> = OnceLock::new();
@@ -153,6 +154,22 @@ impl JavaInterface {
         PathBuf::from(path)
     }
 
+    pub fn get_allow_external_links(env: &mut Env, this: &JObject) -> bool {
+        let result = unsafe {
+            env.call_method_unchecked(
+                this,
+                Self::get().get_allow_external_links,
+                ReturnType::Primitive(Primitive::Int),
+                &[],
+            )
+        };
+        result
+            .expect("getAllowExternalLinks() must never throw")
+            .i()
+            .unwrap()
+            != 0
+    }
+
     pub fn get() -> &'static JavaInterface {
         JAVA_INTERFACE
             .get()
@@ -201,6 +218,13 @@ impl JavaInterface {
                     jni_sig!("()Ljava/lang/String;"),
                 )
                 .expect("getAndroidDataStorageDir must exist"),
+            get_allow_external_links: env
+                .get_method_id(
+                    class,
+                    jni_str!("getAllowExternalLinks"),
+                    jni_sig!("()I"),
+                )
+                .expect("getAllowExternalLinks must exist"),
         });
     }
 }

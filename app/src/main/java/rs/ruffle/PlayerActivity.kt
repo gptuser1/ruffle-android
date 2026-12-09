@@ -74,6 +74,13 @@ class PlayerActivity : GameActivity() {
         }
 
     @Suppress("unused")
+    // Used by Rust. Off by default so a game's "官网"/ad button cannot push the
+    // player into the background (returning from that is what used to panic).
+    // Returned as 0/1 because the JNI bridge reads it with Primitive::Int.
+    private val allowExternalLinks: Int
+        get() = if (rs.ruffle.games.Preferences.allowExternalLinks(this)) 1 else 0
+
+    @Suppress("unused")
     // Used by Rust
     private val traceOutput: String?
         get() {

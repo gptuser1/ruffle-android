@@ -14,6 +14,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        // One-time, before the first screen reads the library: builds before the
+        // external-storage default kept games in private storage.
+        GameRepository.migrateLegacy(this)
+
         setContent {
             RuffleTheme {
                 RuffleNavHost(

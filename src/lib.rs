@@ -211,7 +211,7 @@ async fn run(app: AndroidApp) {
                                 if let Some(window) = native_window.as_ref() {
                                     // [NA] For some reason we can get negative sizes during a resume...
                                     if window.width() > 0 && window.height() > 0 {
-                                        if let Some(handle) = window.window_handle() {
+                                        if let Ok(handle) = window.window_handle() {
                                             let mut player = player.player.lock().unwrap();
                                             let renderer = <dyn Any>::downcast_mut::<WgpuRenderBackend<SwapChainTarget>>(
                                                 player.renderer_mut(),
@@ -264,7 +264,7 @@ async fn run(app: AndroidApp) {
                             );
 
                             if let Some(activeplayer) = &playerbox {
-                                let Some(handle) = window.window_handle() else {
+                                let Ok(handle) = window.window_handle() else {
                                     log::warn!("InitWindow without a window handle");
                                     surface_ready = false;
                                     return;
@@ -293,7 +293,7 @@ async fn run(app: AndroidApp) {
                                     log::warn!("Could not recreate the surface");
                                 }
                             } else {
-                                let Some(handle) = window.window_handle() else {
+                                let Ok(handle) = window.window_handle() else {
                                     log::warn!("InitWindow without a window handle");
                                     surface_ready = false;
                                     return;
@@ -336,6 +336,10 @@ async fn run(app: AndroidApp) {
                                 })
                                 .unwrap_or_default();
                                 let offline = movie_uri.starts_with("file:");
+                                let allow_external = with_activity(&app, |env, activity| {
+                                    JavaInterface::get_allow_external_links(env, activity)
+                                })
+                                .unwrap_or(false);
 
                                 let navigator = LocalFirstNavigator::new(
                                     ExternalNavigatorBackend::new(
@@ -350,7 +354,7 @@ async fn run(app: AndroidApp) {
                                         Rc::new(PlayingContent::DirectFile(
                                             ContentDescriptor::new_remote(movie_url),
                                         )),
-                                        AndroidNavigatorInterface,
+                                        AndroidNavigatorInterface::new(allow_external),
                                     ),
                                     load_remotes(&movie_uri),
                                     offline,
