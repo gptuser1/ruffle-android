@@ -403,6 +403,19 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- On-screen gamepad overlay; transparent except for the drawn controls.
+         Sits above the video surface but only consumes touches that land on a
+         control, so game touches still reach the SWF. -->
+    <rs.ruffle.input.VirtualGamepadView
+        android:id="@+id/gamepad"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <LinearLayout
         android:id="@+id/toolbar"
         android:layout_width="0dp"
@@ -418,6 +431,13 @@
             android:layout_height="wrap_content"
             android:tag="kb"
             android:text="⌨" />
+
+        <Button
+            android:id="@+id/button_pad"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:tag="pad"
+            android:text="🎮" />
 
         <Button
             android:id="@+id/button_cm"

@@ -23,11 +23,22 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.androidgamesdk.GameActivity
+import rs.ruffle.input.GamepadMapping
+import rs.ruffle.input.GamepadMappingStore
+import rs.ruffle.input.PhysicalGamepadHandler
+import rs.ruffle.input.VirtualGamepadView
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 
 class PlayerActivity : GameActivity() {
+
+    private var gamepad: VirtualGamepadView? = null
+    private var physicalGamepad: PhysicalGamepadHandler? = null
+
+    /** Identity of the current game, used to key its per-game button mapping. */
+    private val gameKey: String
+        get() = intent.dataString ?: "unknown"
     @Suppress("unused")
     // Used by Rust
     private val swfBytes: ByteArray?
@@ -192,6 +203,23 @@ class PlayerActivity : GameActivity() {
                 keyboard.visibility = View.VISIBLE
             }
         }
+
+        // On-screen gamepad: translates touches to keydown/keyup tags.
+        val pad = layout.findViewById<VirtualGamepadView>(R.id.gamepad)
+        pad.mapping = GamepadMappingStore.load(this, gameKey)
+        pad.onKey = { tag, down -> if (down) keydown(tag) else keyup(tag) }
+        gamepad = pad
+        // Physical gamepad shares the same router so the two don't fight.
+        physicalGamepad = PhysicalGamepadHandler(pad.router)
+        layout.findViewById<View>(R.id.button_pad).setOnClickListener {
+            if (pad.visibility == View.VISIBLE) {
+                pad.releaseAll()
+                pad.visibility = View.GONE
+            } else {
+                pad.visibility = View.VISIBLE
+            }
+        }
+
         layout.findViewById<View>(R.id.button_cm)
             .setOnClickListener { requestContextMenu() }
         layout.requestLayout()
@@ -205,6 +233,27 @@ class PlayerActivity : GameActivity() {
         val keyboard = findViewById<View>(R.id.keyboard)
         val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         keyboard.visibility = if (isLandscape) View.GONE else View.VISIBLE
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Route physical gamepad buttons through the shared mapping first.
+        if (physicalGamepad?.onKeyEvent(event) == true) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        // Route physical gamepad sticks/hats through the shared mapping first.
+        if (physicalGamepad?.onGenericMotionEvent(event) == true) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Persist the (possibly edited) per-game mapping and drop held keys.
+        gamepad?.let { pad ->
+            pad.releaseAll()
+            GamepadMappingStore.save(this, gameKey, pad.mapping)
+        }
     }
 
     private fun hideSystemUI() {
