@@ -64,6 +64,7 @@ import rs.ruffle.games.GameRepository
 fun GameLibraryScreen(
     openGame: (String) -> Unit,
     openSwf: (Uri) -> Unit,
+    openCatalog: () -> Unit,
     openSettings: () -> Unit,
     openConfig: (String) -> Unit,
 ) {
@@ -93,6 +94,7 @@ fun GameLibraryScreen(
             TopAppBar(
                 title = { Text("Ruffle") },
                 actions = {
+                    TextButton(onClick = openCatalog) { Text("游戏库") }
                     Box {
                         TextButton(onClick = { addMenuExpanded = true }) {
                             Text("添加游戏")

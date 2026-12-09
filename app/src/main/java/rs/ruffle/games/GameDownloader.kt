@@ -5,11 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Downloads a Flash game from a page URL and installs it into the library.
+ * Downloads a Flash game and installs it into the library.
  *
- * Two network steps: resolve the page to a real SWF, then fetch that SWF with
- * the page as Referer (4399's CDN rejects requests without it). The optional
- * cover is best-effort: a failure there must not fail the install.
+ * [download] takes a page URL and resolves it first; [install] takes a known
+ * SWF URL and is used by the catalog, where the resolution work was done ahead
+ * of time. Both share the same fetch, validate and install path.
  */
 object GameDownloader {
 
@@ -23,20 +23,41 @@ object GameDownloader {
         try {
             onStage(Stage("正在解析页面", 0.05f))
             val resolved = SwfResolver.resolve(url).getOrThrow()
+            install(
+                context = context,
+                swfUrl = resolved.swfUrl,
+                referer = resolved.referer,
+                name = resolved.name,
+                coverUrl = resolved.coverUrl,
+                onStage = onStage,
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
-            onStage(Stage("正在下载 ${resolved.name}", 0.1f))
-            val bytes = fetchSwf(resolved) { frac ->
-                onStage(Stage("正在下载 ${resolved.name}", 0.1f + frac * 0.75f))
+    suspend fun install(
+        context: Context,
+        swfUrl: String,
+        referer: String,
+        name: String,
+        coverUrl: String?,
+        onStage: (Stage) -> Unit = {},
+    ): Result<GamePackage> = withContext(Dispatchers.IO) {
+        try {
+            onStage(Stage("正在下载 $name", 0.1f))
+            val bytes = fetchSwf(swfUrl, referer) { frac ->
+                onStage(Stage("正在下载 $name", 0.1f + frac * 0.75f))
             }
             if (!isSwf(bytes)) throw IllegalStateException("下载到的不是有效的 SWF 文件")
 
             onStage(Stage("正在安装", 0.9f))
-            val pkg = GameRepository.importBytes(context, bytes, resolved.name, resolved.swfUrl)
+            val pkg = GameRepository.importBytes(context, bytes, name, swfUrl)
                 ?: throw IllegalStateException("写入游戏目录失败")
 
-            resolved.coverUrl?.let { cover ->
+            coverUrl?.let { cover ->
                 runCatching {
-                    val data = fetchBytes(cover, resolved.referer)
+                    val data = fetchBytes(cover, referer)
                     if (data.isNotEmpty()) GameRepository.saveCoverBytes(context, pkg.id, data)
                 }
             }
@@ -48,8 +69,8 @@ object GameDownloader {
         }
     }
 
-    private fun fetchSwf(resolved: ResolvedSwf, onProgress: (Float) -> Unit): ByteArray {
-        val conn = SwfResolver.open(resolved.swfUrl, resolved.referer)
+    private fun fetchSwf(swfUrl: String, referer: String, onProgress: (Float) -> Unit): ByteArray {
+        val conn = SwfResolver.open(swfUrl, referer)
         SwfResolver.requireOk(conn)
         return conn.inputStream.use { input ->
             val total = conn.contentLengthLong
