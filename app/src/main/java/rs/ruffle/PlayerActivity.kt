@@ -210,15 +210,8 @@ class PlayerActivity : GameActivity() {
         pad.onKey = { tag, down -> if (down) keydown(tag) else keyup(tag) }
         gamepad = pad
         // Physical gamepad shares the same router so the two don't fight.
+        // On-screen gamepad is kept for future use but has no toggle entry point.
         physicalGamepad = PhysicalGamepadHandler(pad.router)
-        layout.findViewById<View>(R.id.button_pad).setOnClickListener {
-            if (pad.visibility == View.VISIBLE) {
-                pad.releaseAll()
-                pad.visibility = View.GONE
-            } else {
-                pad.visibility = View.VISIBLE
-            }
-        }
 
         layout.findViewById<View>(R.id.button_cm)
             .setOnClickListener { requestContextMenu() }
