@@ -254,7 +254,8 @@ class PlayerActivity : GameActivity() {
     }
 
     private fun applyDisplayPreferences() {
-        if (Preferences.fullscreen(this)) hideSystemUI()
+        // Playing is always full screen; only the orientation is configurable.
+        hideSystemUI()
         requestedOrientation = when (Preferences.orientation(this)) {
             Preferences.ORIENTATION_LANDSCAPE -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             Preferences.ORIENTATION_PORTRAIT -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT

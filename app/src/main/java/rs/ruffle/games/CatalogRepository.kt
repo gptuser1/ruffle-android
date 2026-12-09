@@ -4,13 +4,14 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 
 /**
- * The browsable game catalog.
+ * A browsable game catalog, loaded from one [CatalogSource].
  *
- * Shipped as an asset so the app works offline on first run, then optionally
- * refreshed from [REMOTE] and cached in filesDir. The catalog only carries page
- * and SWF URLs; nothing is downloaded until the user taps a game.
+ * Each source is a static JSON index (see `docs/catalog-format.md`). The builtin
+ * source reads the copy bundled in the APK; every other source is fetched once
+ * and cached per URL, so switching back and forth stays offline-friendly.
  */
 object CatalogRepository {
 
@@ -29,9 +30,8 @@ object CatalogRepository {
     }
 
     private const val ASSET = "catalog.json"
-    private const val CACHE = "catalog_cache.json"
 
-    /** Hosted copy so the list can grow without shipping a new APK. */
+    /** Hosted copy of the built-in list, used as the default extra source. */
     const val REMOTE =
         "https://raw.githubusercontent.com/gptuser1/ruffle-android/catalog/catalog.json"
 
@@ -41,40 +41,53 @@ object CatalogRepository {
             context.assets.open(ASSET).bufferedReader().use { it.readText() }
         }.getOrNull()?.let { parse(it) } ?: Catalog(emptyList())
 
-    /** Last successfully fetched remote catalog, if any. */
-    fun cached(context: Context): Catalog? {
-        val f = File(context.filesDir, CACHE)
+    private fun cacheFile(context: Context, source: CatalogSource): File =
+        File(context.filesDir, "catalog_${hash(source.url)}.json")
+
+    private fun hash(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-1").digest(value.toByteArray())
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun cachedFile(context: Context): Array<File> =
+        context.filesDir.listFiles { f -> f.name.startsWith("catalog_") && f.name.endsWith(".json") }
+            .orEmpty()
+
+    /** Last successfully fetched copy of [source], if any. */
+    fun cached(context: Context, source: CatalogSource): Catalog? {
+        if (source.builtin) return null
+        val f = cacheFile(context, source)
         if (!f.exists()) return null
         return runCatching { parse(f.readText()) }.getOrNull()
     }
 
-    /** Best available list: cached remote beats the bundled copy. */
-    fun current(context: Context): Catalog {
-        val cached = cached(context)
-        val bundled = bundled(context)
-        return if (cached != null && cached.games.isNotEmpty()) cached else bundled
-    }
+    /** What the UI should show right now: bundled, or the cached remote copy. */
+    fun load(context: Context, source: CatalogSource): Catalog? =
+        if (source.builtin) bundled(context).takeIf { it.games.isNotEmpty() }
+        else cached(context, source)
 
-    fun saveCache(context: Context, text: String) {
-        runCatching { File(context.filesDir, CACHE).writeText(text) }
-    }
-
-    /** Fetch the hosted catalog, cache it on success. Returns null on any failure. */
-    suspend fun refreshRemote(context: Context): Catalog? =
+    /** Fetch [source] and cache it on success. Returns null on any failure. */
+    suspend fun refresh(context: Context, source: CatalogSource): Catalog? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (source.builtin) return@withContext bundled(context)
             runCatching {
-                val conn = SwfResolver.open(REMOTE, "https://github.com/")
+                val conn = SwfResolver.open(source.url, "https://github.com/")
                 SwfResolver.requireOk(conn)
-                val text = conn.inputStream.use { SwfResolver.readAll(it) }.toString(Charsets.UTF_8)
-                val parsed = parse(text)
-                if (parsed != null && parsed.games.isNotEmpty()) {
-                    saveCache(context, text)
-                    parsed
-                } else {
-                    null
-                }
+                val text = conn.inputStream.use { SwfResolver.readAll(it) }
+                    .toString(Charsets.UTF_8)
+                val parsed = parse(text) ?: return@runCatching null
+                if (parsed.games.isEmpty()) return@runCatching null
+                cacheFile(context, source).writeText(text)
+                parsed
             }.getOrNull()
         }
+
+    /** How many bytes the cached indexes take, for the settings screen. */
+    fun cacheSize(context: Context): Long = cachedFile(context).sumOf { it.length() }
+
+    fun clearCache(context: Context) {
+        cachedFile(context).forEach { it.delete() }
+    }
 
     fun parse(text: String): Catalog? = runCatching {
         val root = JSONObject(text)

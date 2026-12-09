@@ -13,21 +13,23 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -36,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import rs.ruffle.games.CatalogRepository
+import rs.ruffle.games.CatalogSource
+import rs.ruffle.games.CatalogSources
 import rs.ruffle.games.GameDownloader
 import rs.ruffle.games.GameRepository
 import rs.ruffle.games.rememberCover
@@ -59,8 +63,9 @@ import rs.ruffle.games.rememberCover
 /**
  * Browsable list of archived Flash games.
  *
- * The catalog is a static JSON list of page/SWF URLs; tapping a card starts the
- * single download for that game. Nothing is fetched in bulk from the device.
+ * The index comes from one [CatalogSource]; switching sources re-reads the
+ * cached copy and refreshes in the background. Tapping a card downloads only
+ * that one game.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +77,9 @@ fun CatalogScreen(
     val scope = rememberCoroutineScope()
     val main = remember { Handler(Looper.getMainLooper()) }
 
-    var catalog by remember { mutableStateOf(CatalogRepository.current(context)) }
+    var sources by remember { mutableStateOf(CatalogSources.list(context)) }
+    var source by remember { mutableStateOf(CatalogSources.active(context)) }
+    var catalog by remember { mutableStateOf(CatalogRepository.load(context, source)) }
     var installed by remember { mutableStateOf(installedMap(context)) }
     var category by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
@@ -80,10 +87,46 @@ fun CatalogScreen(
     var stage by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    var sourceMenu by remember { mutableStateOf(false) }
 
     val visible = remember(catalog, category) {
-        val all = catalog.games
+        val all = catalog?.games.orEmpty()
         if (category == null) all else all.filter { it.category == category }
+    }
+
+    fun refresh(target: CatalogSource = source) {
+        if (refreshing) return
+        refreshing = true
+        message = null
+        scope.launch {
+            val fresh = CatalogRepository.refresh(context, target)
+            main.post {
+                refreshing = false
+                if (target.id == source.id) {
+                    if (fresh != null) {
+                        catalog = fresh
+                        category = null
+                        message = "已加载 ${fresh.games.size} 个游戏"
+                    } else {
+                        message = "刷新失败，仍使用本地缓存"
+                    }
+                }
+            }
+        }
+    }
+
+    fun switchTo(target: CatalogSource) {
+        CatalogSources.setActive(context, target.id)
+        source = target
+        category = null
+        message = null
+        catalog = CatalogRepository.load(context, target)
+        if (catalog == null) refresh(target)
+    }
+
+    LaunchedEffect(Unit) {
+        sources = CatalogSources.list(context)
+        if (catalog == null) refresh()
     }
 
     fun startDownload(entry: CatalogRepository.Entry) {
@@ -125,24 +168,28 @@ fun CatalogScreen(
                     TextButton(onClick = onBack) { Text("返回") }
                 },
                 actions = {
+                    Box {
+                        TextButton(onClick = { sourceMenu = true }) {
+                            Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(
+                            expanded = sourceMenu,
+                            onDismissRequest = { sourceMenu = false },
+                        ) {
+                            sources.forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text(if (s.id == source.id) "${s.name}（当前）" else s.name) },
+                                    onClick = {
+                                        sourceMenu = false
+                                        if (s.id != source.id) switchTo(s)
+                                    },
+                                )
+                            }
+                        }
+                    }
                     TextButton(
                         enabled = !refreshing,
-                        onClick = {
-                            refreshing = true
-                            message = null
-                            scope.launch {
-                                val fresh = CatalogRepository.refreshRemote(context)
-                                main.post {
-                                    refreshing = false
-                                    if (fresh != null) {
-                                        catalog = fresh
-                                        message = "清单已更新，共 ${fresh.games.size} 个游戏"
-                                    } else {
-                                        message = "刷新失败，仍使用本地清单"
-                                    }
-                                }
-                            }
-                        },
+                        onClick = { refresh() },
                     ) { Text(if (refreshing) "刷新中" else "刷新") }
                 },
             )
@@ -160,7 +207,7 @@ fun CatalogScreen(
                 item {
                     CategoryChip("全部", category == null) { category = null }
                 }
-                rowItems(catalog.categories) { c ->
+                rowItems(catalog?.categories.orEmpty()) { c ->
                     CategoryChip(c, category == c) { category = c }
                 }
             }
@@ -186,7 +233,7 @@ fun CatalogScreen(
 
             if (visible.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("清单里没有游戏，试试刷新")
+                    Text(if (refreshing) "正在加载清单" else "这个来源里还没有游戏，试试刷新")
                 }
             } else {
                 LazyVerticalGrid(
@@ -276,34 +323,53 @@ private fun CatalogCard(
             Text(
                 entry.name,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-
-            Row(
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (installedId != null) {
-                    Button(onClick = onPlay, modifier = Modifier.weight(1f)) { Text("启动") }
-                } else {
-                    Button(
-                        onClick = onDownload,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (busy) "下载中" else "下载") }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(Modifier.fillMaxWidth().height(42.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(enabled = !busy) {
+                            if (installedId != null) onPlay() else onDownload()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = when {
+                            installedId != null -> "启动"
+                            busy -> "下载中"
+                            else -> "下载"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
-                Text(
-                    entry.category,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        entry.category.ifBlank { "其他" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Spacer(Modifier.size(4.dp))
         }
     }
 }
