@@ -9,7 +9,8 @@ import android.view.MotionEvent
  * events. Call from the Activity's dispatchKeyEvent / dispatchGenericMotionEvent.
  *
  * Handled:
- *  - Buttons: KEYCODE_BUTTON_A/B/X/Y, KEYCODE_DPAD_UP/DOWN/LEFT/RIGHT
+ *  - Buttons: KEYCODE_BUTTON_A/B/X/Y, KEYCODE_DPAD_UP/DOWN/LEFT/RIGHT,
+ *    KEYCODE_BUTTON_MODE (the guide / Home key), shoulders, triggers and stick clicks
  *  - Analog sticks: left-stick X/Y axes and hat axes, thresholded into D-pad roles
  */
 class PhysicalGamepadHandler(private val router: GamepadKeyRouter) {
@@ -124,6 +125,7 @@ class PhysicalGamepadHandler(private val router: GamepadKeyRouter) {
         KeyEvent.KEYCODE_BUTTON_SELECT -> GamepadMapping.Role.SELECT
         KeyEvent.KEYCODE_BUTTON_THUMBL -> GamepadMapping.Role.THUMB_L
         KeyEvent.KEYCODE_BUTTON_THUMBR -> GamepadMapping.Role.THUMB_R
+        KeyEvent.KEYCODE_BUTTON_MODE -> GamepadMapping.Role.HOME
         KeyEvent.KEYCODE_DPAD_UP -> GamepadMapping.Role.UP
         KeyEvent.KEYCODE_DPAD_DOWN -> GamepadMapping.Role.DOWN
         KeyEvent.KEYCODE_DPAD_LEFT -> GamepadMapping.Role.LEFT

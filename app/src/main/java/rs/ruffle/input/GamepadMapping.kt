@@ -43,8 +43,9 @@ data class GamepadMapping(
         L2("l2", "L2", GROUP_SHOULDER),
         R1("r1", "R1", GROUP_SHOULDER),
         R2("r2", "R2", GROUP_SHOULDER),
-        START("start", "START", GROUP_MENU),
         SELECT("select", "SELECT", GROUP_MENU),
+        START("start", "START", GROUP_MENU),
+        HOME("home", "HOME", GROUP_MENU),
         THUMB_L("thumb_l", "左摇杆按下", GROUP_STICK),
         THUMB_R("thumb_r", "右摇杆按下", GROUP_STICK),
     }
@@ -100,6 +101,9 @@ data class GamepadMapping(
             Role.R2 to "P",
             Role.START to "ENTER",
             Role.SELECT to "ESC",
+            // The guide button is what a pad fires when the player wants to leave a game, so it
+            // stays silent until someone maps it on purpose.
+            Role.HOME to NONE,
             Role.THUMB_L to NONE,
             Role.THUMB_R to NONE,
         )
