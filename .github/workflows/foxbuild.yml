@@ -1,7 +1,8 @@
 name: foxbuild
 
 # Fork-specific build: one ABI (arm64-v8a), injected version, repo-committed
-# signing key, rolling "ci-latest" release. Derived from the upstream build.yml.
+# signing key, rolling "ci-latest" release. Derived from the upstream build.yml
+# but collapsed into a single job, since a single ABI has nothing to parallelise.
 
 on:
   workflow_dispatch:
@@ -18,28 +19,20 @@ env:
   APK_NAME: "ruffle-arm64-v8a-ci-latest.apk"
 
 jobs:
-  derive-version:
+  build:
     runs-on: ubuntu-latest
-    outputs:
-      code: ${{ steps.v.outputs.code }}
-      name: ${{ steps.v.outputs.name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
 
       - name: Derive version
-        id: v
         run: |
           code=$((255 + GITHUB_RUN_NUMBER))
           name="$(git rev-parse --short HEAD)-ci.${GITHUB_RUN_NUMBER}"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
           echo "versionCode=$code versionName=$name"
-
-  build-native:
-    needs: derive-version
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         run: |
@@ -71,31 +64,8 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           unset ANDROID_SDK_ROOT
-          cargo ndk --target "$ANDROID_ABI" --platform 26 -o jniLibs build --release --features jpegxr
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: native-lib-arm64-v8a
-          path: jniLibs
-
-  build-apk:
-    needs: [derive-version, build-native]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: true
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: native-lib-arm64-v8a
-          path: native-libs
-
-      - name: Copy native libs
-        run: |
-          mkdir -p app/src/main/jniLibs
-          cp -r native-libs/* app/src/main/jniLibs/
-          ls -R app/src/main/jniLibs | head -20
+          cargo ndk --target "$ANDROID_ABI" --platform 26 -o app/src/main/jniLibs build --release --features jpegxr
+          find app/src/main/jniLibs -name "*.so" -ls
 
       - uses: actions/setup-java@v6
         with:
@@ -108,24 +78,12 @@ jobs:
           # https://github.com/gradle/actions#licensing-notice
           cache-disabled: true
 
-      - name: Clean up bundled NDKs
-        run: rm -rf "$ANDROID_NDK_HOME" "$ANDROID_NDK_LATEST_HOME"
-
-      - name: Set up NDK
-        id: ndk
-        uses: nttld/setup-ndk@v1
-        with:
-          ndk-version: ${{ env.NDK_VERSION }}
-          link-to-sdk: true
-
       # build.gradle.kts picks this up as signingConfigs.release when the env vars exist.
       - name: Use the shared debug keystore
         run: cp ci/debug.keystore app/androidkey.jks
 
       - name: Build release APK
         env:
-          VERSION_CODE: ${{ needs.derive-version.outputs.code }}
-          VERSION_NAME: ${{ needs.derive-version.outputs.name }}
           SIGNING_STORE_PASSWORD: android
           SIGNING_KEY_ALIAS: androiddebugkey
           SIGNING_KEY_PASSWORD: android
@@ -160,31 +118,15 @@ jobs:
           name: ruffle-apk
           path: dist
 
-  publish:
-    needs: [derive-version, build-apk]
-    runs-on: ubuntu-latest
-    steps:
-      # gh release resolves the repository from the git context, so check out first.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: ruffle-apk
-          path: dist
-
       - name: Publish rolling release
         env:
           GH_TOKEN: ${{ github.token }}
-          CODE: ${{ needs.derive-version.outputs.code }}
-          NAME: ${{ needs.derive-version.outputs.name }}
         run: |
           set -euo pipefail
           notes=$(cat <<EOF
-          - ABI: arm64-v8a only
-          - versionCode: ${CODE}
-          - versionName: ${NAME}
+          - ABI: ${ANDROID_ABI} only
+          - versionCode: ${VERSION_CODE}
+          - versionName: ${VERSION_NAME}
           - Package: rs.ruffle.forkbyfox (installs alongside upstream)
           - Signed with the repo-committed key, so builds upgrade in place
           - Verify with the accompanying .sha256 file
