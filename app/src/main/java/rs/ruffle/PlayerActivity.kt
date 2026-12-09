@@ -23,7 +23,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.androidgamesdk.GameActivity
-import rs.ruffle.input.GamepadMapping
+import rs.ruffle.games.GameRepository
+import rs.ruffle.games.Preferences
 import rs.ruffle.input.GamepadMappingStore
 import rs.ruffle.input.PhysicalGamepadHandler
 import rs.ruffle.input.VirtualGamepadView
@@ -36,9 +37,13 @@ class PlayerActivity : GameActivity() {
     private var gamepad: VirtualGamepadView? = null
     private var physicalGamepad: PhysicalGamepadHandler? = null
 
+    /** Installed-game id, or null when launched on an arbitrary SWF URI. */
+    private val gameId: String?
+        get() = intent.getStringExtra(EXTRA_GAME_ID)
+
     /** Identity of the current game, used to key its per-game button mapping. */
     private val gameKey: String
-        get() = intent.dataString ?: "unknown"
+        get() = gameId?.let { "game:$it" } ?: intent.dataString ?: "unknown"
     @Suppress("unused")
     // Used by Rust
     private val swfBytes: ByteArray?
@@ -153,13 +158,12 @@ class PlayerActivity : GameActivity() {
     @Suppress("unused")
     // Used by Rust
     private fun getAndroidDataStorageDir(): String {
-        // TODO It can also be placed in an external storage path in the future to share archived content
-        val storageDirPath = "${filesDir.absolutePath}/ruffle/shared_objects"
-        val storageDir = File(storageDirPath)
-        if (!storageDir.exists()) {
-            storageDir.mkdirs()
-        }
-        return storageDirPath
+        // Installed games get a private saves/ dir; loose SWFs keep the legacy path.
+        val storageDir = gameId?.let { GameRepository.savesDir(this, it) }
+            ?: File("${filesDir.absolutePath}/ruffle/shared_objects").apply {
+                if (!exists()) mkdirs()
+            }
+        return storageDir.absolutePath
     }
 
     override fun onCreateSurfaceView() {
@@ -249,6 +253,15 @@ class PlayerActivity : GameActivity() {
         }
     }
 
+    private fun applyDisplayPreferences() {
+        if (Preferences.fullscreen(this)) hideSystemUI()
+        requestedOrientation = when (Preferences.orientation(this)) {
+            Preferences.ORIENTATION_LANDSCAPE -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            Preferences.ORIENTATION_PORTRAIT -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER
+        }
+    }
+
     private fun hideSystemUI() {
         // This will put the game behind any cutouts and waterfalls on devices which have
         // them, so the corresponding insets will be non-zero.
@@ -281,7 +294,7 @@ class PlayerActivity : GameActivity() {
         // When true, the app will fit inside any system UI windows.
         // When false, we render behind any system UI windows.
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        hideSystemUI()
+        applyDisplayPreferences()
         // You can set IME fields here or in native code using GameActivity_setImeEditorInfoFields.
         // We set the fields in native_engine.cpp.
         // super.setImeEditorInfoFields(InputType.TYPE_CLASS_TEXT,
@@ -309,6 +322,8 @@ class PlayerActivity : GameActivity() {
     }
 
     companion object {
+        const val EXTRA_GAME_ID = "rs.ruffle.extra.GAME_ID"
+
         init {
             // load the native activity
             System.loadLibrary("ruffle_android")
