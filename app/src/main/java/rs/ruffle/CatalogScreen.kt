@@ -203,7 +203,7 @@ fun CatalogScreen(
                             busy = downloadingId == entry.id,
                             progress = if (downloadingId == entry.id) progress else 0f,
                             onDownload = { startDownload(entry) },
-                            onLaunch = { installed[entry.swf]?.let(onLaunch) },
+                            onPlay = { installed[entry.swf]?.let { id -> onLaunch(id) } },
                         )
                     }
                 }
@@ -235,7 +235,7 @@ private fun CatalogCard(
     busy: Boolean,
     progress: Float,
     onDownload: () -> Unit,
-    onLaunch: () -> Unit,
+    onPlay: () -> Unit,
 ) {
     val bmp = rememberCover(entry.cover)
 
@@ -289,7 +289,7 @@ private fun CatalogCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (installedId != null) {
-                    Button(onClick = onLaunch, modifier = Modifier.weight(1f)) { Text("启动") }
+                    Button(onClick = onPlay, modifier = Modifier.weight(1f)) { Text("启动") }
                 } else {
                     Button(
                         onClick = onDownload,
