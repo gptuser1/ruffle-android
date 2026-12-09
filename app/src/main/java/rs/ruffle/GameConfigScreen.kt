@@ -97,6 +97,22 @@ fun GameConfigScreen(
                     supportingContent = { Text(it) },
                 )
             }
+            val remotes = remember(gameId) { GameRepository.readRemotes(context, gameId) }
+            if (remotes.isNotEmpty()) {
+                val missing = remotes.count { it.path == null }
+                ListItem(
+                    headlineContent = { Text("远程依赖") },
+                    supportingContent = {
+                        Text(
+                            if (missing == 0) {
+                                "已镜像 ${remotes.size} 个，断网也能跑"
+                            } else {
+                                "缺少 $missing 个，可能在加载处停住"
+                            }
+                        )
+                    },
+                )
+            }
 
             HorizontalDivider()
             Text("按键映射", style = MaterialTheme.typography.titleMedium,

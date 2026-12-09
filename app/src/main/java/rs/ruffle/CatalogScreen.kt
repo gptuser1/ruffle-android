@@ -142,6 +142,7 @@ fun CatalogScreen(
                 referer = entry.page ?: "https://www.4399.com/",
                 name = entry.name,
                 coverUrl = entry.cover,
+                declaredRemotes = entry.remotes,
             ) { s ->
                 main.post {
                     stage = s.label

@@ -42,6 +42,7 @@ object GameDownloader {
         referer: String,
         name: String,
         coverUrl: String?,
+        declaredRemotes: List<CatalogRepository.RemoteRef> = emptyList(),
         onStage: (Stage) -> Unit = {},
     ): Result<GamePackage> = withContext(Dispatchers.IO) {
         try {
@@ -62,6 +63,14 @@ object GameDownloader {
                 onStage(Stage("正在下载依赖 $done/$total", 0.75f + 0.18f * (done.toFloat() / total)))
             }
             deps.forEach { GameRepository.writeExtra(context, pkg.id, it.path, it.bytes) }
+
+            // Some loaders pull files from absolute URLs at runtime — 4399's ad
+            // shell being the usual one. Mirror those too, otherwise the movie
+            // sits on its loading frame forever once it has no network.
+            val remotes = mirrorRemotes(context, pkg.id, referer, bytes, declaredRemotes) { done, total ->
+                onStage(Stage("正在下载远程依赖 $done/$total", 0.93f + 0.05f * (done.toFloat() / total)))
+            }
+            GameRepository.writeRemotes(context, pkg.id, remotes)
 
             coverUrl?.let { cover ->
                 runCatching {
@@ -122,6 +131,80 @@ object GameDownloader {
     private data class Dependency(val path: String, val bytes: ByteArray)
 
     /**
+     * Download the files the movie asks for by absolute URL, so it keeps working
+     * with no network. Sources are the index's optional `remotes` list first and
+     * the movie's own string table second; anything that fails is remembered as
+     * a null path instead of disappearing, so the config screen can say so.
+     */
+    private fun mirrorRemotes(
+        context: Context,
+        gameId: String,
+        referer: String,
+        main: ByteArray,
+        declared: List<CatalogRepository.RemoteRef>,
+        onProgress: (Int, Int) -> Unit,
+    ): List<RemoteMirror> {
+        val candidates = LinkedHashMap<String, String>()
+        declared.forEach { ref -> candidates[ref.url] = ref.file }
+        for (url in absoluteSwfUrls(main)) {
+            if (candidates.size >= MAX_REMOTES) break
+            candidates.putIfAbsent(url, url.substringAfterLast('/'))
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        val out = ArrayList<RemoteMirror>(candidates.size)
+        val used = mutableSetOf<String>()
+        candidates.entries.take(MAX_REMOTES).forEachIndexed { index, (url, hint) ->
+            onProgress(index, minOf(candidates.size, MAX_REMOTES))
+            val name = unusedName(hint.ifBlank { url.substringAfterLast('/') }, url, used)
+            val relative = "remotes/$name"
+            val data = fetchOptional(url, referer)
+            val stored = data != null &&
+                data.size <= MAX_REMOTE_BYTES &&
+                isSwf(data) &&
+                GameRepository.writeExtra(context, gameId, relative, data)
+            out += RemoteMirror(url, if (stored) relative else null)
+        }
+        onProgress(out.size, out.size.coerceAtLeast(1))
+        return out
+    }
+
+    /** `https://host/path/x.swf` strings an AS3/AS2 movie loads at runtime. */
+    private fun absoluteSwfUrls(swf: ByteArray): List<String> {
+        val body = movieBody(swf) ?: return emptyList()
+        val text = String(body, Charsets.ISO_8859_1)
+        return ABSOLUTE_SWF.findAll(text)
+            .map { it.value }
+            .filter { it.length > 12 }
+            .distinct()
+            .toList()
+    }
+
+    /** Keep the suggested name, disambiguating with a URL hash on collision. */
+    private fun unusedName(hint: String, url: String, used: MutableSet<String>): String {
+        val base = safeName(hint)?.substringAfterLast('/')?.takeIf { it.endsWith(".swf", true) }
+            ?: "asset.swf"
+        if (used.add(base.lowercase())) return base
+        val digest = java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray())
+        val tagged = digest.take(4).joinToString("") { "%02x".format(it) } + "-" + base
+        used.add(tagged.lowercase())
+        return tagged
+    }
+
+    private fun movieBody(swf: ByteArray): ByteArray? {
+        if (swf.size < 9) return null
+        return when (swf[0].toInt().toChar()) {
+            'F' -> swf.copyOfRange(8, swf.size)
+            'C' -> runCatching {
+                java.util.zip.InflaterInputStream(
+                    java.io.ByteArrayInputStream(swf, 8, swf.size - 8)
+                ).use { it.readBytes() }
+            }.getOrNull()
+            else -> null
+        }
+    }
+
+    /**
      * Find the SWF files a loader movie will ask for and download them next to
      * the main SWF. Names come from the movie's own string table first, then
      * from a short list of conventional names when the movie keeps them out of
@@ -137,6 +220,9 @@ object GameDownloader {
         val seen = mutableSetOf<String>()
 
         fun enqueue(ref: String) {
+            // Absolute URLs are a different problem: they are not siblings of
+            // the main SWF, so they go through the remote mirror instead.
+            if (ref.startsWith("//") || ref.contains("://")) return
             val name = safeName(ref) ?: return
             if (name.equals("main.swf", ignoreCase = true)) return
             if (seen.add(name.lowercase())) queue.addLast(ref)
@@ -171,15 +257,7 @@ object GameDownloader {
      */
     private fun swfReferences(swf: ByteArray): List<String> {
         if (swf.size < 9) return emptyList()
-        val body = when (swf[0].toInt().toChar()) {
-            'F' -> swf.copyOfRange(8, swf.size)
-            'C' -> runCatching {
-                java.util.zip.InflaterInputStream(
-                    java.io.ByteArrayInputStream(swf, 8, swf.size - 8)
-                ).use { it.readBytes() }
-            }.getOrElse { return emptyList() }
-            else -> return emptyList()
-        }
+        val body = movieBody(swf) ?: return emptyList()
         val text = String(body, Charsets.ISO_8859_1)
         return SWF_REFERENCE.findAll(text)
             .map { it.value }
@@ -199,6 +277,12 @@ object GameDownloader {
 
     private val SWF_REFERENCE = Regex("""[A-Za-z0-9_\-./]{1,64}\.swf""", RegexOption.IGNORE_CASE)
 
+    /** Absolute SWF URLs inside the movie body, i.e. what a loader fetches remotely. */
+    private val ABSOLUTE_SWF = Regex(
+        """https?://[A-Za-z0-9._~:/?#@!&*+,;=%\[\]\-]{4,300}\.swf""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val COMMON_DEPENDENCIES = listOf(
         "game.swf", "as3.swf", "mainload.swf", "loader.swf",
         "load.swf", "index.swf", "start.swf", "preloader.swf",
@@ -206,6 +290,10 @@ object GameDownloader {
 
     private const val MAX_DEPENDENCIES = 8
     private const val MAX_DEPENDENCY_BYTES = 32 * 1024 * 1024
+
+    /** Remote files are small (ad shells, shared skins); a big one is a mistake. */
+    private const val MAX_REMOTES = 4
+    private const val MAX_REMOTE_BYTES = 8 * 1024 * 1024
 
     /** SWF files start with FWS (plain), CWS (zlib) or ZWS (LZMA). */
     private fun isSwf(b: ByteArray): Boolean {
