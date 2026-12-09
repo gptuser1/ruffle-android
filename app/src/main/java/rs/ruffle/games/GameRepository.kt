@@ -127,6 +127,36 @@ object GameRepository {
 
     fun hasCover(context: Context, id: String): Boolean = coverFile(context, id).exists()
 
+    /**
+     * Write a sibling file inside the package, used for loader-style games that
+     * pull their assets with `loadMovie("game.swf")`. Path is flattened to a
+     * safe relative name; the main SWF itself can never be overwritten.
+     */
+    fun writeExtra(context: Context, id: String, relativeName: String, bytes: ByteArray): Boolean {
+        val clean = relativeName.replace('\\', '/').trimStart('/')
+            .split('/')
+            .filter { it.isNotEmpty() && it != "." && it != ".." }
+            .joinToString("/")
+        if (clean.isEmpty() || clean.equals(SWF, ignoreCase = true)) return false
+        return try {
+            val f = File(dir(context, id), clean)
+            f.parentFile?.mkdirs()
+            f.writeBytes(bytes)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Files shipped next to the main SWF, for diagnostics and cleanup. */
+    fun extraFiles(context: Context, id: String): List<String> {
+        val base = dir(context, id)
+        return base.listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.name != SWF && it.name != META && it.name != COVER }
+            .map { it.name }
+    }
+
     /** Store cover bytes fetched by the downloader (no content:// involved). */
     fun saveCoverBytes(context: Context, id: String, bytes: ByteArray): Boolean = try {
         File(dir(context, id), COVER).writeBytes(bytes)

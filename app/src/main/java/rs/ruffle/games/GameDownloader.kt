@@ -47,13 +47,21 @@ object GameDownloader {
         try {
             onStage(Stage("正在下载 $name", 0.1f))
             val bytes = fetchSwf(swfUrl, referer) { frac ->
-                onStage(Stage("正在下载 $name", 0.1f + frac * 0.75f))
+                onStage(Stage("正在下载 $name", 0.1f + frac * 0.6f))
             }
             if (!isSwf(bytes)) throw IllegalStateException("下载到的不是有效的 SWF 文件")
 
-            onStage(Stage("正在安装", 0.9f))
+            onStage(Stage("正在安装", 0.75f))
             val pkg = GameRepository.importBytes(context, bytes, name, swfUrl)
                 ?: throw IllegalStateException("写入游戏目录失败")
+
+            // Loader-style games keep their assets in sibling SWFs and pull them
+            // at runtime with loadMovie("game.swf"). Fetch those too, otherwise
+            // the game installs and then plays nothing.
+            val deps = fetchDependencies(swfUrl, referer, bytes) { done, total ->
+                onStage(Stage("正在下载依赖 $done/$total", 0.75f + 0.18f * (done.toFloat() / total)))
+            }
+            deps.forEach { GameRepository.writeExtra(context, pkg.id, it.path, it.bytes) }
 
             coverUrl?.let { cover ->
                 runCatching {
@@ -97,6 +105,107 @@ object GameDownloader {
         val conn = SwfResolver.open(url, referer)
         return conn.inputStream.use { SwfResolver.readAll(it) }
     }
+
+    /** Same as [fetchBytes] but a missing file is expected, not an error. */
+    private fun fetchOptional(url: String, referer: String): ByteArray? = try {
+        val conn = SwfResolver.open(url, referer)
+        if (conn.responseCode !in 200..299) {
+            conn.disconnect()
+            null
+        } else {
+            conn.inputStream.use { SwfResolver.readAll(it) }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private data class Dependency(val path: String, val bytes: ByteArray)
+
+    /**
+     * Find the SWF files a loader movie will ask for and download them next to
+     * the main SWF. Names come from the movie's own string table first, then
+     * from a short list of conventional names when the movie keeps them out of
+     * plain sight (compressed or built at runtime).
+     */
+    private fun fetchDependencies(
+        swfUrl: String,
+        referer: String,
+        main: ByteArray,
+        onProgress: (Int, Int) -> Unit,
+    ): List<Dependency> {
+        val queue = ArrayDeque<String>()
+        val seen = mutableSetOf<String>()
+
+        fun enqueue(ref: String) {
+            val name = safeName(ref) ?: return
+            if (name.equals("main.swf", ignoreCase = true)) return
+            if (seen.add(name.lowercase())) queue.addLast(ref)
+        }
+
+        swfReferences(main).take(MAX_DEPENDENCIES).forEach { enqueue(it) }
+        // Some games build the asset name at runtime, so scan nothing and probe
+        // the conventional names instead. `as3.swf` is common enough to always try.
+        if (queue.isEmpty()) COMMON_DEPENDENCIES.forEach { enqueue(it) }
+        enqueue("as3.swf")
+
+        val out = mutableListOf<Dependency>()
+        while (queue.isNotEmpty() && out.size < MAX_DEPENDENCIES) {
+            onProgress(out.size, MAX_DEPENDENCIES)
+            val ref = queue.removeFirst()
+            val path = safeName(ref) ?: continue
+            val url = runCatching { java.net.URI(swfUrl).resolve(ref).toString() }.getOrNull() ?: continue
+            val data = fetchOptional(url, referer) ?: continue
+            if (!isSwf(data) || data.size > MAX_DEPENDENCY_BYTES) continue
+            out += Dependency(path, data)
+            // A dependency can be a loader itself (game.swf -> as3.swf).
+            swfReferences(data).take(4).forEach { enqueue(it) }
+        }
+        onProgress(out.size, MAX_DEPENDENCIES)
+        return out
+    }
+
+    /**
+     * Pull printable `.swf` references out of the movie body. CWS is zlib
+     * compressed and gets inflated first; ZWS (LZMA) is skipped and falls back
+     * to the conventional name list.
+     */
+    private fun swfReferences(swf: ByteArray): List<String> {
+        if (swf.size < 9) return emptyList()
+        val body = when (swf[0].toInt().toChar()) {
+            'F' -> swf.copyOfRange(8, swf.size)
+            'C' -> runCatching {
+                java.util.zip.InflaterInputStream(
+                    java.io.ByteArrayInputStream(swf, 8, swf.size - 8)
+                ).use { it.readBytes() }
+            }.getOrElse { return emptyList() }
+            else -> return emptyList()
+        }
+        val text = String(body, Charsets.ISO_8859_1)
+        return SWF_REFERENCE.findAll(text)
+            .map { it.value }
+            .filter { it.length > 4 }
+            .distinct()
+            .toList()
+    }
+
+    /** Keep the reference as a relative path, dropping anything path-unsafe. */
+    private fun safeName(ref: String): String? {
+        val clean = ref.replace('\\', '/').trimStart('/')
+            .split('/')
+            .filter { it.isNotEmpty() && it != "." && it != ".." }
+            .joinToString("/")
+        return clean.takeIf { it.isNotEmpty() && it.length <= 120 }
+    }
+
+    private val SWF_REFERENCE = Regex("""[A-Za-z0-9_\-./]{1,64}\.swf""", RegexOption.IGNORE_CASE)
+
+    private val COMMON_DEPENDENCIES = listOf(
+        "game.swf", "as3.swf", "mainload.swf", "loader.swf",
+        "load.swf", "index.swf", "start.swf", "preloader.swf",
+    )
+
+    private const val MAX_DEPENDENCIES = 8
+    private const val MAX_DEPENDENCY_BYTES = 32 * 1024 * 1024
 
     /** SWF files start with FWS (plain), CWS (zlib) or ZWS (LZMA). */
     private fun isSwf(b: ByteArray): Boolean {
