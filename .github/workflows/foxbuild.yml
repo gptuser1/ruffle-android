@@ -164,6 +164,11 @@ jobs:
     needs: [derive-version, build-apk]
     runs-on: ubuntu-latest
     steps:
+      # gh release resolves the repository from the git context, so check out first.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
       - uses: actions/download-artifact@v8
         with:
           name: ruffle-apk
@@ -185,5 +190,5 @@ jobs:
           - Verify with the accompanying .sha256 file
           EOF
           )
-          gh release view ci-latest >/dev/null 2>&1 && gh release delete ci-latest --yes --cleanup-tag || true
-          gh release create ci-latest --title "ci-latest" --prerelease --notes "$notes" dist/*
+          gh release view ci-latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && gh release delete ci-latest --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create ci-latest -R "$GITHUB_REPOSITORY" --title "ci-latest" --prerelease --notes "$notes" dist/*
