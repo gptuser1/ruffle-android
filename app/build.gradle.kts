@@ -10,6 +10,10 @@ val abiFilterList = ((localProperties["ABI_FILTERS"] ?: properties["ABI_FILTERS"
     ?.split(';')
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
 
+// Injected by the foxbuild workflow; absent for local and upstream builds.
+val injectedVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull()
+val injectedVersionName = System.getenv("VERSION_NAME")
+
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.cargoNdkAndroid)
@@ -22,11 +26,11 @@ android {
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "rs.ruffle"
+        applicationId = "rs.ruffle.forkbyfox"
         minSdk = 26
         targetSdk = 37
-        versionCode = 261207
-        versionName = "0.261207"
+        versionCode = injectedVersionCode ?: 261207
+        versionName = injectedVersionName ?: "0.261207"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -123,6 +127,9 @@ kotlin {
 
 androidComponents {
     onVariants { variant ->
+        // Upstream ships one APK per ABI, so it offsets the version code by ABI.
+        // Fox builds a single ABI and injects the code directly, so skip the offset.
+        if (injectedVersionCode != null) return@onVariants
         variant.outputs.forEach { output ->
             val name = output.filters.find { it.filterType == ABI }?.identifier
             val abiCode = abiCodes[name] ?: 0
