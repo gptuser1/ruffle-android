@@ -49,8 +49,9 @@ object CatalogRepository {
         return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
-    private fun cachedFile(context: Context): Array<File> =
+    private fun cachedFile(context: Context): List<File> =
         context.filesDir.listFiles { f -> f.name.startsWith("catalog_") && f.name.endsWith(".json") }
+            ?.toList()
             .orEmpty()
 
     /** Last successfully fetched copy of [source], if any. */
