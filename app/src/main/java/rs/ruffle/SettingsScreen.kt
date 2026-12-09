@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import rs.ruffle.games.CatalogSources
 import rs.ruffle.games.CoverCache
 import rs.ruffle.games.GameRepository
 import rs.ruffle.games.Preferences
+import rs.ruffle.games.formatSize
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,11 +66,16 @@ fun SettingsScreen(onBack: () -> Unit) {
     var coverSize by remember { mutableStateOf(CoverCache.sizeBytes(context)) }
     var catalogSize by remember { mutableStateOf(CatalogRepository.cacheSize(context)) }
 
+    var usage by remember { mutableStateOf<GameRepository.Usage?>(null) }
+    LaunchedEffect(storage) {
+        usage = withContext(Dispatchers.IO) { GameRepository.usage(context) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("设置") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                actions = { TextButton(onClick = onBack) { Text("返回") } },
             )
         },
     ) { innerPadding ->
@@ -168,6 +175,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                 "存储",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            ListItem(
+                headlineContent = { Text("游戏占用") },
+                supportingContent = {
+                    val u = usage
+                    Text(if (u == null) "统计中…" else "${u.games} 个游戏 · ${formatSize(u.bytes)}")
+                },
             )
             ListItem(
                 headlineContent = { Text("游戏存放位置") },
@@ -422,10 +436,4 @@ private fun orientationLabel(value: Int): String = when (value) {
     Preferences.ORIENTATION_LANDSCAPE -> "强制横屏"
     Preferences.ORIENTATION_PORTRAIT -> "强制竖屏"
     else -> "跟随系统"
-}
-
-private fun formatSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1024f / 1024f)
-    bytes >= 1024 -> "%.0f KB".format(bytes / 1024f)
-    else -> "$bytes B"
 }

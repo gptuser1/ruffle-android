@@ -87,6 +87,32 @@ object GameRepository {
     fun savesDir(context: Context, id: String): File =
         File(dir(context, id), "saves").apply { if (!exists()) mkdirs() }
 
+    /** Number of installed games and the disk they take, for the settings screen. */
+    data class Usage(val games: Int, val bytes: Long)
+
+    /**
+     * Walks the whole library, including mirrored remotes and per-game saves.
+     * Only stat calls, no file contents, but there can be many files, so call
+     * this off the main thread.
+     */
+    fun usage(context: Context): Usage {
+        var games = 0
+        var bytes = 0L
+        root(context).listFiles().orEmpty().forEach { child ->
+            if (child.isDirectory) {
+                if (File(child, META).exists()) games++
+                bytes += sizeOf(child)
+            }
+        }
+        return Usage(games, bytes)
+    }
+
+    /** Disk used by one game package. Call it off the main thread as well. */
+    fun gameSize(context: Context, id: String): Long = sizeOf(dir(context, id))
+
+    private fun sizeOf(file: File): Long =
+        if (file.isDirectory) file.listFiles().orEmpty().sumOf { sizeOf(it) } else file.length()
+
     /** All installed games, newest first. */
     fun list(context: Context): List<GamePackage> =
         root(context).listFiles { f -> f.isDirectory && File(f, META).exists() }
