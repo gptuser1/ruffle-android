@@ -6,7 +6,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.content.FileProvider
 import rs.ruffle.games.GameRepository
 import rs.ruffle.ui.theme.RuffleTheme
 
@@ -25,14 +24,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Launch an installed game package. The SWF is exposed via FileProvider. */
+    /**
+     * Launch an installed game package from its own directory. Loading by
+     * `file://` rather than through FileProvider is deliberate: the native side
+     * resolves relative movie loads against that URL, so a loader pulling
+     * `game.swf` finds the sibling copy we downloaded.
+     */
     private fun openGame(gameId: String) {
         val swf = GameRepository.swfFile(this, gameId)
         if (!swf.exists()) return
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", swf)
         val intent = Intent(this, PlayerActivity::class.java).apply {
-            data = uri
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            data = Uri.fromFile(swf)
             putExtra(PlayerActivity.EXTRA_GAME_ID, gameId)
         }
         startActivity(intent)
