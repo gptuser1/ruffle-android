@@ -165,9 +165,6 @@ fun CatalogScreen(
         topBar = {
             TopAppBar(
                 title = { Text("游戏库") },
-                navigationIcon = {
-                    TextButton(onClick = onBack) { Text("返回") }
-                },
                 actions = {
                     Box {
                         TextButton(onClick = { sourceMenu = true }) {
@@ -192,6 +189,7 @@ fun CatalogScreen(
                         enabled = !refreshing,
                         onClick = { refresh() },
                     ) { Text(if (refreshing) "刷新中" else "刷新") }
+                    TextButton(onClick = onBack) { Text("返回") }
                 },
             )
         },
