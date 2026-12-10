@@ -11,6 +11,7 @@ import androidx.navigation.navArgument
 
 object Destinations {
     const val LIBRARY_ROUTE = "library"
+    const val CATALOG_ROUTE = "catalog"
     const val CONFIG_ROUTE = "config"
     const val SETTINGS_ROUTE = "settings"
     fun config(gameId: String) = "$CONFIG_ROUTE/$gameId"
@@ -30,8 +31,15 @@ fun RuffleNavHost(
             GameLibraryScreen(
                 openGame = openGame,
                 openSwf = openSwf,
+                openCatalog = { navController.navigate(Destinations.CATALOG_ROUTE) },
                 openSettings = { navController.navigate(Destinations.SETTINGS_ROUTE) },
                 openConfig = { navController.navigate(Destinations.config(it)) },
+            )
+        }
+        composable(Destinations.CATALOG_ROUTE) {
+            CatalogScreen(
+                onBack = { navController.popBackStack() },
+                onLaunch = openGame,
             )
         }
         composable(

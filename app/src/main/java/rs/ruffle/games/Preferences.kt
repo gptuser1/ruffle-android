@@ -7,7 +7,8 @@ import android.content.SharedPreferences
 object Preferences {
     private const val NAME = "ruffle_settings"
     private const val KEY_ORIENTATION = "orientation"
-    private const val KEY_FULLSCREEN = "fullscreen"
+    private const val KEY_SOURCES = "catalog_sources"
+    private const val KEY_ACTIVE_SOURCE = "catalog_active_source"
 
     /** 0 = follow system, 1 = landscape, 2 = portrait. */
     const val ORIENTATION_SYSTEM = 0
@@ -24,10 +25,17 @@ object Preferences {
         prefs(context).edit().putInt(KEY_ORIENTATION, value).apply()
     }
 
-    fun fullscreen(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_FULLSCREEN, true)
+    /** Raw JSON for the user's catalog sources; [CatalogSources] owns the shape. */
+    fun sourcesJson(context: Context): String? = prefs(context).getString(KEY_SOURCES, null)
 
-    fun setFullscreen(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean(KEY_FULLSCREEN, value).apply()
+    fun setSourcesJson(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_SOURCES, value).apply()
+    }
+
+    fun activeSourceId(context: Context): String? =
+        prefs(context).getString(KEY_ACTIVE_SOURCE, null)
+
+    fun setActiveSourceId(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_ACTIVE_SOURCE, id).apply()
     }
 }
