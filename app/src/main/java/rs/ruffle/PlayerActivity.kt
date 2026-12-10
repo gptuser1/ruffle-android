@@ -2,7 +2,6 @@ package rs.ruffle
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Build.VERSION_CODES
@@ -23,11 +22,22 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.androidgamesdk.GameActivity
+import rs.ruffle.input.GamepadMapping
+import rs.ruffle.input.GamepadMappingStore
+import rs.ruffle.input.PhysicalGamepadHandler
+import rs.ruffle.input.VirtualGamepadView
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 
 class PlayerActivity : GameActivity() {
+
+    private var gamepad: VirtualGamepadView? = null
+    private var physicalGamepad: PhysicalGamepadHandler? = null
+
+    /** Identity of the current game, used to key its per-game button mapping. */
+    private val gameKey: String
+        get() = intent.dataString ?: "unknown"
     @Suppress("unused")
     // Used by Rust
     private val swfBytes: ByteArray?
@@ -192,6 +202,26 @@ class PlayerActivity : GameActivity() {
                 keyboard.visibility = View.VISIBLE
             }
         }
+
+        // The toolbar starts collapsed to a single arrow on the left edge, so the
+        // keyboard and menu buttons never sit on top of the movie.
+        val barActions = layout.findViewById<View>(R.id.toolbar_actions)
+        val barToggle = layout.findViewById<Button>(R.id.button_bar_toggle)
+        barToggle.setOnClickListener {
+            val open = barActions.visibility != View.VISIBLE
+            barActions.visibility = if (open) View.VISIBLE else View.GONE
+            barToggle.text = if (open) "◂" else "▸"
+        }
+
+        // On-screen gamepad: translates touches to keydown/keyup tags.
+        val pad = layout.findViewById<VirtualGamepadView>(R.id.gamepad)
+        pad.mapping = GamepadMappingStore.load(this, gameKey)
+        pad.onKey = { tag, down -> if (down) keydown(tag) else keyup(tag) }
+        gamepad = pad
+        // Physical gamepad shares the same router so the two don't fight.
+        // On-screen gamepad is kept for future use but has no toggle entry point.
+        physicalGamepad = PhysicalGamepadHandler(pad.router)
+
         layout.findViewById<View>(R.id.button_cm)
             .setOnClickListener { requestContextMenu() }
         layout.requestLayout()
@@ -200,11 +230,25 @@ class PlayerActivity : GameActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(mSurfaceView, this)
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        val keyboard = findViewById<View>(R.id.keyboard)
-        val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
-        keyboard.visibility = if (isLandscape) View.GONE else View.VISIBLE
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Route physical gamepad buttons through the shared mapping first.
+        if (physicalGamepad?.onKeyEvent(event) == true) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        // Route physical gamepad sticks/hats through the shared mapping first.
+        if (physicalGamepad?.onGenericMotionEvent(event) == true) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Persist the (possibly edited) per-game mapping and drop held keys.
+        gamepad?.let { pad ->
+            pad.releaseAll()
+            GamepadMappingStore.save(this, gameKey, pad.mapping)
+        }
     }
 
     private fun hideSystemUI() {

@@ -20,8 +20,9 @@
         android:id="@+id/keyboard"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="64dp"
+        android:layout_marginBottom="8dp"
         android:orientation="vertical"
+        android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -403,30 +404,79 @@
         </LinearLayout>
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/toolbar"
+    <!-- On-screen gamepad overlay; transparent except for the drawn controls.
+         Sits above the video surface but only consumes touches that land on a
+         control, so game touches still reach the SWF. -->
+    <rs.ruffle.input.VirtualGamepadView
+        android:id="@+id/gamepad"
         android:layout_width="0dp"
-        android:layout_height="64dp"
-        android:orientation="horizontal"
+        android:layout_height="0dp"
+        android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- Left edge toolbar: collapsed to a single arrow so the buttons stop
+         covering the movie; tapping the arrow slides the keyboard and menu
+         buttons in and out. -->
+    <LinearLayout
+        android:id="@+id/toolbar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="2dp"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
 
         <Button
-            android:id="@+id/button_kb"
+            android:id="@+id/button_bar_toggle"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="▸"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:id="@+id/toolbar_actions"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:tag="kb"
-            android:text="⌨" />
+            android:orientation="vertical"
+            android:visibility="gone">
 
-        <Button
-            android:id="@+id/button_cm"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:checkable="true"
-            android:tag="cm"
-            android:text="▤" />
+            <Button
+                android:id="@+id/button_kb"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:tag="kb"
+                android:text="⌨"
+                android:textSize="14sp" />
 
+            <Button
+                android:id="@+id/button_cm"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:checkable="true"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:tag="cm"
+                android:text="▤"
+                android:textSize="14sp" />
+
+        </LinearLayout>
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

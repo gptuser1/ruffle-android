@@ -370,6 +370,31 @@ pub fn key_tag_to_key_descriptor(tag: &str) -> Option<KeyDescriptor> {
             logical_key: LogicalKey::Named(NamedKey::Control),
             key_location: KeyLocation::Left,
         }),
+        "SHIFT" => Some(KeyDescriptor {
+            physical_key: PhysicalKey::ShiftLeft,
+            logical_key: LogicalKey::Named(NamedKey::Shift),
+            key_location: KeyLocation::Left,
+        }),
+        "ENTER" => Some(KeyDescriptor {
+            physical_key: PhysicalKey::Enter,
+            logical_key: LogicalKey::Named(NamedKey::Enter),
+            key_location: KeyLocation::Standard,
+        }),
+        "TAB" => Some(KeyDescriptor {
+            physical_key: PhysicalKey::Tab,
+            logical_key: LogicalKey::Named(NamedKey::Tab),
+            key_location: KeyLocation::Standard,
+        }),
+        "ESC" => Some(KeyDescriptor {
+            physical_key: PhysicalKey::Escape,
+            logical_key: LogicalKey::Named(NamedKey::Escape),
+            key_location: KeyLocation::Standard,
+        }),
+        "BACKSPACE" => Some(KeyDescriptor {
+            physical_key: PhysicalKey::Backspace,
+            logical_key: LogicalKey::Named(NamedKey::Backspace),
+            key_location: KeyLocation::Standard,
+        }),
         _ => None,
     }
 }
