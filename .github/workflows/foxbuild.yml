@@ -1,0 +1,136 @@
+name: foxbuild
+
+# Fork-specific build: one ABI (arm64-v8a), injected version, repo-committed
+# signing key, rolling "ci-latest" release. Derived from the upstream build.yml
+# but collapsed into a single job, since a single ABI has nothing to parallelise.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  NDK_VERSION: "r27"
+  CARGO_NDK_VERSION: "4.1.2"
+  ANDROID_ABI: "arm64-v8a"
+  RUST_TARGET: "aarch64-linux-android"
+  APK_NAME: "ruffle-arm64-v8a-ci-latest.apk"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Derive version
+        run: |
+          code=$((255 + GITHUB_RUN_NUMBER))
+          name="$(git rev-parse --short HEAD)-ci.${GITHUB_RUN_NUMBER}"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "versionCode=$code versionName=$name"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup show
+          rustup target add "$RUST_TARGET"
+
+      - name: Cache Cargo output
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ env.RUST_TARGET }}
+          save-if: true
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk@${CARGO_NDK_VERSION} --locked
+
+      - name: Clean up bundled NDKs
+        run: rm -rf "$ANDROID_NDK_HOME" "$ANDROID_NDK_LATEST_HOME"
+
+      - name: Set up NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
+
+      - name: Build native libs
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          unset ANDROID_SDK_ROOT
+          cargo ndk --target "$ANDROID_ABI" --platform 26 -o app/src/main/jniLibs build --release --features jpegxr
+          find app/src/main/jniLibs -name "*.so" -ls
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          # Caching needs to be disabled because of licensing, see:
+          # https://github.com/gradle/actions#licensing-notice
+          cache-disabled: true
+
+      # build.gradle.kts picks this up as signingConfigs.release when the env vars exist.
+      - name: Use the shared debug keystore
+        run: cp ci/debug.keystore app/androidkey.jks
+
+      - name: Build release APK
+        env:
+          SIGNING_STORE_PASSWORD: android
+          SIGNING_KEY_ALIAS: androiddebugkey
+          SIGNING_KEY_PASSWORD: android
+        run: ./gradlew assembleRelease -PABI_FILTERS=${{ env.ANDROID_ABI }}
+
+      - name: Collect artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          apk=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          test -n "$apk"
+          echo "picked $apk"
+          cp "$apk" "dist/$APK_NAME"
+          cd dist
+          sha256sum "$APK_NAME" > "$APK_NAME.sha256"
+          cat "$APK_NAME.sha256"
+
+      - name: Verify signature
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$sdk" ] && [ -d "$sdk/build-tools" ]; then
+            apksigner=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)
+          else
+            apksigner=$(command -v apksigner || true)
+          fi
+          test -n "$apksigner"
+          "$apksigner" verify --print-certs "dist/$APK_NAME" | grep -i "SHA-256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ruffle-apk
+          path: dist
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes=$(cat <<EOF
+          - ABI: ${ANDROID_ABI} only
+          - versionCode: ${VERSION_CODE}
+          - versionName: ${VERSION_NAME}
+          - Package: rs.ruffle.forkbyfox (installs alongside upstream)
+          - Signed with the repo-committed key, so builds upgrade in place
+          - Verify with the accompanying .sha256 file
+          EOF
+          )
+          gh release view ci-latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && gh release delete ci-latest --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create ci-latest -R "$GITHUB_REPOSITORY" --title "ci-latest" --prerelease --notes "$notes" dist/*
