@@ -127,6 +127,14 @@ object GameRepository {
 
     fun hasCover(context: Context, id: String): Boolean = coverFile(context, id).exists()
 
+    /** Store cover bytes fetched by the downloader (no content:// involved). */
+    fun saveCoverBytes(context: Context, id: String, bytes: ByteArray): Boolean = try {
+        File(dir(context, id), COVER).writeBytes(bytes)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
     fun delete(context: Context, id: String) {
         dir(context, id).deleteRecursively()
     }
