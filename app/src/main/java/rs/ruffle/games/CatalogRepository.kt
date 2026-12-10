@@ -15,6 +15,14 @@ import java.security.MessageDigest
  */
 object CatalogRepository {
 
+    /**
+     * A file the movie fetches from an absolute URL at runtime (an ad shell, a
+     * shared asset). The index may declare them so a self hosted library can
+     * point at games whose loader builds URLs at runtime; [file] is the name it
+     * is stored under next to the main SWF.
+     */
+    data class RemoteRef(val url: String, val file: String)
+
     data class Entry(
         val id: String,
         val name: String,
@@ -22,6 +30,7 @@ object CatalogRepository {
         val cover: String?,
         val category: String,
         val page: String?,
+        val remotes: List<RemoteRef> = emptyList(),
     )
 
     data class Catalog(val games: List<Entry>) {
@@ -106,9 +115,28 @@ object CatalogRepository {
                     cover = o.optString("cover").takeIf { it.isNotEmpty() && it != "null" },
                     category = o.optString("category"),
                     page = o.optString("page").takeIf { it.isNotEmpty() && it != "null" },
+                    remotes = parseRemotes(o.optJSONArray("remotes")),
                 )
             )
         }
         Catalog(games)
     }.getOrNull()
+
+    /**
+     * Parses the optional `remotes` list. Entries may be objects
+     * `{"url": "...", "file": "x.swf"}` or bare URL strings.
+     */
+    private fun parseRemotes(arr: JSONArray?): List<RemoteRef> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<RemoteRef>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)
+            val url = (o?.optString("url") ?: arr.optString(i)).trim()
+            if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+            val file = o?.optString("file").orEmpty().trim()
+                .ifBlank { url.substringAfterLast('/') }
+            out += RemoteRef(url, file)
+        }
+        return out
+    }
 }

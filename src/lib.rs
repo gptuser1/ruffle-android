@@ -2,6 +2,7 @@ mod audio;
 mod custom_event;
 mod java;
 mod keycodes;
+mod local_navigator;
 mod navigator;
 mod trace;
 
@@ -50,9 +51,9 @@ use ruffle_frontend_utils::{
     content::ContentDescriptor,
 };
 
+use crate::local_navigator::{load_remotes, LocalFirstNavigator};
 use crate::navigator::AndroidNavigatorInterface;
-use crate::trace::FileLogBackend;
-use java::JavaInterface;
+use crate::trace::FileLogBackend;use java::JavaInterface;
 use ruffle_render_wgpu::{backend::WgpuRenderBackend, target::SwapChainTarget};
 
 /// A unique identifier for a given `Player` instance.
@@ -311,17 +312,36 @@ async fn run(app: AndroidApp) {
                                     player_id,
                                 };
 
-                                let navigator = ExternalNavigatorBackend::new(
-                                    movie_url.clone(),
-                                    None,
-                                    None,
-                                    future_spawner,
-                                    None,
-                                    true,
-                                    Default::default(),
-                                    ruffle_core::backend::navigator::SocketMode::Allow,
-                                    Rc::new(PlayingContent::DirectFile(ContentDescriptor::new_remote(movie_url))),
-                                    AndroidNavigatorInterface,
+                                // Library games are opened as `file://`, and the downloader
+                                // mirrors whatever they fetch by absolute URL. Anything else
+                                // is refused so a missing mirror cannot hang the loader.
+                                let movie_uri = with_activity(&app, |env, activity| {
+                                    JavaInterface::get_swf_uri(env, activity)
+                                })
+                                .unwrap_or_default();
+                                let offline = movie_uri.starts_with("file:");
+                                let allow_external = with_activity(&app, |env, activity| {
+                                    JavaInterface::get_allow_external_links(env, activity)
+                                })
+                                .unwrap_or(false);
+
+                                let navigator = LocalFirstNavigator::new(
+                                    ExternalNavigatorBackend::new(
+                                        movie_url.clone(),
+                                        None,
+                                        None,
+                                        future_spawner,
+                                        None,
+                                        true,
+                                        Default::default(),
+                                        ruffle_core::backend::navigator::SocketMode::Allow,
+                                        Rc::new(PlayingContent::DirectFile(
+                                            ContentDescriptor::new_remote(movie_url),
+                                        )),
+                                        AndroidNavigatorInterface::new(allow_external),
+                                    ),
+                                    load_remotes(&movie_uri),
+                                    offline,
                                 );
 
                                 playerbox = Some(ActivePlayer {

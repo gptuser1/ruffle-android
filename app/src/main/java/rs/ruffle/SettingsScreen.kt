@@ -1,6 +1,7 @@
 package rs.ruffle
 
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -26,13 +28,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rs.ruffle.games.CatalogRepository
+import rs.ruffle.games.CatalogSource
 import rs.ruffle.games.CatalogSources
 import rs.ruffle.games.CoverCache
+import rs.ruffle.games.GameRepository
 import rs.ruffle.games.Preferences
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,10 +49,17 @@ fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var orientation by remember { mutableStateOf(Preferences.orientation(context)) }
     var showOrientation by remember { mutableStateOf(false) }
+    var allowExternal by remember { mutableStateOf(Preferences.allowExternalLinks(context)) }
 
     var sources by remember { mutableStateOf(CatalogSources.list(context)) }
     var activeId by remember { mutableStateOf(CatalogSources.active(context).id) }
     var showAddSource by remember { mutableStateOf(false) }
+    var editingSource by remember { mutableStateOf<CatalogSource?>(null) }
+
+    var storage by remember { mutableStateOf(Preferences.storage(context)) }
+    var showStorage by remember { mutableStateOf(false) }
+    var relocating by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     var coverSize by remember { mutableStateOf(CoverCache.sizeBytes(context)) }
     var catalogSize by remember { mutableStateOf(CatalogRepository.cacheSize(context)) }
@@ -76,6 +91,38 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             HorizontalDivider()
             Text(
+                "播放",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            ListItem(
+                headlineContent = { Text("允许打开外部链接") },
+                supportingContent = {
+                    Text(
+                        if (allowExternal) {
+                            "游戏里的网址会在浏览器中打开，会暂时切出游戏"
+                        } else {
+                            "已拦截，游戏内的网址不会切出应用"
+                        }
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = allowExternal,
+                        onCheckedChange = {
+                            allowExternal = it
+                            Preferences.setAllowExternalLinks(context, it)
+                        },
+                    )
+                },
+                modifier = Modifier.clickable {
+                    allowExternal = !allowExternal
+                    Preferences.setAllowExternalLinks(context, allowExternal)
+                },
+            )
+
+            HorizontalDivider()
+            Text(
                 "游戏库来源",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -95,6 +142,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         Row {
                             if (source.id == activeId) Text("默认")
                             if (!source.builtin) {
+                                TextButton(onClick = { editingSource = source }) { Text("编辑") }
                                 TextButton(onClick = {
                                     CatalogSources.remove(context, source.id)
                                     sources = CatalogSources.list(context)
@@ -120,6 +168,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                 "存储",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            ListItem(
+                headlineContent = { Text("游戏存放位置") },
+                supportingContent = {
+                    Text(
+                        storageLabel(storage) + " · " + GameRepository.baseDir(context).absolutePath + "/games",
+                        maxLines = 1,
+                    )
+                },
+                modifier = Modifier.clickable { showStorage = true },
             )
             ListItem(
                 headlineContent = { Text("封面缓存") },
@@ -209,7 +267,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     if (showAddSource) {
-        AddSourceDialog(
+        SourceDialog(
+            title = "添加游戏库来源",
+            confirmLabel = "添加",
             onDismiss = { showAddSource = false },
             onConfirm = { name, url ->
                 val added = CatalogSources.add(context, name, url)
@@ -220,20 +280,105 @@ fun SettingsScreen(onBack: () -> Unit) {
             },
         )
     }
+
+    editingSource?.let { source ->
+        SourceDialog(
+            title = "编辑来源",
+            confirmLabel = "保存",
+            initialName = source.name,
+            initialUrl = source.url,
+            onDismiss = { editingSource = null },
+            onConfirm = { name, url ->
+                if (CatalogSources.update(context, source.id, name, url)) {
+                    sources = CatalogSources.list(context)
+                    editingSource = null
+                }
+            },
+        )
+    }
+
+    fun chooseStorage(target: Int) {
+        if (target == storage) {
+            showStorage = false
+            return
+        }
+        showStorage = false
+        relocating = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { GameRepository.relocate(context, target) }
+            relocating = false
+            if (result.isSuccess) {
+                storage = Preferences.storage(context)
+            } else {
+                Toast.makeText(
+                    context,
+                    "迁移失败：" + (result.exceptionOrNull()?.message ?: "未知错误"),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    if (showStorage) {
+        AlertDialog(
+            onDismissRequest = { if (!relocating) showStorage = false },
+            title = { Text("游戏存放位置") },
+            text = {
+                Column {
+                    listOf(
+                        Preferences.STORAGE_INTERNAL to
+                            ("内部存储" to "应用私有目录，卸载后一并删除"),
+                        Preferences.STORAGE_EXTERNAL to
+                            ("外部存储" to "Android/data 下，卸载后一并删除"),
+                    ).forEach { (value, labels) ->
+                        ListItem(
+                            headlineContent = { Text(labels.first) },
+                            supportingContent = { Text(labels.second) },
+                            leadingContent = {
+                                RadioButton(
+                                    selected = storage == value,
+                                    onClick = { chooseStorage(value) },
+                                )
+                            },
+                            modifier = Modifier.clickable(enabled = !relocating) {
+                                chooseStorage(value)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "切换时先把游戏复制到新位置，全部成功后才删除旧文件。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(enabled = !relocating, onClick = { showStorage = false }) {
+                    Text(if (relocating) "正在迁移…" else "关闭")
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun AddSourceDialog(
+private fun SourceDialog(
+    title: String,
+    confirmLabel: String,
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit,
+    initialName: String = "",
+    initialUrl: String = "",
 ) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initialName) }
+    var url by remember { mutableStateOf(initialUrl) }
     val valid = url.trim().startsWith("http://") || url.trim().startsWith("https://")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加游戏库来源") },
+        title = { Text(title) },
         text = {
             Column {
                 OutlinedTextField(
@@ -262,10 +407,15 @@ private fun AddSourceDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = valid, onClick = { onConfirm(name, url) }) { Text("添加") }
+            TextButton(enabled = valid, onClick = { onConfirm(name, url) }) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+private fun storageLabel(value: Int): String = when (value) {
+    Preferences.STORAGE_EXTERNAL -> "外部存储"
+    else -> "内部存储"
 }
 
 private fun orientationLabel(value: Int): String = when (value) {
