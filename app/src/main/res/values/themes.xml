@@ -1,5 +1,20 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Theme.Ruffle" parent="Theme.AppCompat.Light.DarkActionBar">
+    <!--
+      Follows the system light/dark setting: the window background is painted
+      before Compose's first frame and also fills the system splash screen, so
+      it has to match [RuffleTheme] or every screen change flashes the wrong
+      colour.
+    -->
+    <style name="Theme.Ruffle" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
+    <!--
+      The player paints the movie itself; keep the pre-render frame black. It
+      stays light-themed on purpose so the on-screen keypad keeps the look it
+      had before the app theme started following the system setting.
+    -->
+    <style name="Theme.Ruffle.Player" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

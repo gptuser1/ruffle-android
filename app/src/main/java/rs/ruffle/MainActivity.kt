@@ -6,6 +6,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import rs.ruffle.games.GameRepository
 import rs.ruffle.ui.theme.RuffleTheme
 
@@ -16,10 +20,17 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             RuffleTheme {
-                RuffleNavHost(
-                    openGame = { id -> openGame(id) },
-                    openSwf = { uri -> openSwf(uri) },
-                )
+                // Opaque root: navigation fades the screens over it, so without
+                // this the bare window background shows through mid-transition.
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    RuffleNavHost(
+                        openGame = { id -> openGame(id) },
+                        openSwf = { uri -> openSwf(uri) },
+                    )
+                }
             }
         }
     }

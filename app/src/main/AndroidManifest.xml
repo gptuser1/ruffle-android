@@ -42,6 +42,7 @@
             android:name=".PlayerActivity"
             android:exported="true"
             android:configChanges="orientation|keyboardHidden|screenSize"
+            android:theme="@style/Theme.Ruffle.Player"
 
             android:screenOrientation="user"
             >
