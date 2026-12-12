@@ -95,7 +95,7 @@ fun GameLibraryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Ruffle") },
+                title = { Text("Rufflefox") },
                 actions = {
                     TextButton(onClick = openCatalog) { Text("游戏库") }
                     Box {
