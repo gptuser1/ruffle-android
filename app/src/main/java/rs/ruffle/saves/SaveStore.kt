@@ -20,7 +20,15 @@ object SaveStore {
 
     private const val EXTENSION = ".sol"
     private const val BACKUP_SUFFIX = ".bak"
-    private const val MAX_DEPTH = 8
+
+    /**
+     * Ruffle does not drop movies' objects directly into the directory it is
+     * given: it mirrors the movie URL as `<host>/<path>/<name>.sol`, so an
+     * installed game ends up under
+     * `localhost/storage/emulated/0/Android/data/<pkg>/files/games/<id>/main.swf/`.
+     * The limit only guards against runaway trees.
+     */
+    private const val MAX_DEPTH = 32
     private const val MAX_BYTES = 4L * 1024 * 1024
 
     fun list(directory: File): List<SaveEntry> {

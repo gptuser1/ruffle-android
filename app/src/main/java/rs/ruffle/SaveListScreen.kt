@@ -106,7 +106,13 @@ fun SaveListScreen(
                         supportingContent = {
                             Column {
                                 val folder = entry.relativePath.substringBeforeLast('/', "")
-                                if (folder.isNotEmpty()) Text(folder)
+                                if (folder.isNotEmpty()) {
+                                    // Ruffle mirrors the movie URL, so the real
+                                    // folder is mostly the app's own path; only
+                                    // the tail names the movie that owns it.
+                                    val tail = folder.split('/').takeLast(2).joinToString("/")
+                                    Text(if (tail == folder) folder else "…/$tail")
+                                }
                                 Text(
                                     "${formatSize(entry.size)} · " +
                                         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
