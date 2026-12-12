@@ -59,6 +59,7 @@ fun GameConfigScreen(
     gameId: String,
     onBack: () -> Unit,
     onDeleted: () -> Unit,
+    onOpenSaves: () -> Unit,
 ) {
     val context = LocalContext.current
     var game by remember { mutableStateOf(GameRepository.get(context, gameId)) }
@@ -176,6 +177,11 @@ fun GameConfigScreen(
             HorizontalDivider()
             Text("存档", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            ListItem(
+                headlineContent = { Text("编辑存档") },
+                supportingContent = { Text("查看和修改游戏存档，保存前会自动备份") },
+                modifier = Modifier.clickable(onClick = onOpenSaves),
+            )
             ListItem(
                 headlineContent = { Text("清除存档") },
                 supportingContent = { Text("删除此游戏的存档，不可恢复") },
