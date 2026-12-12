@@ -1,4 +1,4 @@
-name: ci-check
+name: cicheck
 
 # Lightweight compile check for fast feedback on Kotlin/Compose/resource
 # changes. Builds no native libs and produces no APK; it only compiles the
